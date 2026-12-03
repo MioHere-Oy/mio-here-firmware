@@ -24,3 +24,5 @@ jobs:
       - run: pio run -e ${{ matrix.target }}
       - if: matrix.target == 'miohere_t9_companion_ble'
         run: python tests/run_issuance_core_tests.py
+      - if: matrix.target == 'miohere_t9_companion_ble'
+        run: python tests/run_delivery_queue_tests.py
