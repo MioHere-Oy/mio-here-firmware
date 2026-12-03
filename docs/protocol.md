@@ -8,7 +8,8 @@ Bonded/encrypted ownership is required before business and maintenance access.
 
 The maintained MeshCore companion interface supplies device info, phone-time
 synchronization, battery, stats, channel configuration and application data.
-The product overlay rejects ordinary private text, native identity/location
+The product overlay accepts native MeshCore plain private text and location-free
+public-key introductions, while rejecting native public-channel text, location
 advertisements and radio parameter/power writes. It does not expose arbitrary
 CLI execution or private-key export through the App.
 
@@ -42,3 +43,13 @@ institution verification badge.
 Phone time is authoritative. The device must receive a phone time after boot
 before time-bound issuance becomes ready. Expired, missing/invalid and unknown-time
 states are distinct. See code/tests for exact formats and failure conditions.
+
+## Native private text
+
+Use the pinned Companion commands: 9 for complete contact records, 30 for full-key contact lookup, 2 for plain direct text and 10 for receive draining. Private send uses type 0, the MeshCore attempt byte, authoritative phone timestamp, a six-byte public-key prefix and up to 160 UTF-8 text bytes. Longer retry attempts follow the upstream extended-attempt rules. Native channel text and CLI text are not enabled by this feature.
+
+Response 6 reports queue acceptance, a four-byte expected ACK and an estimated timeout. It is not delivery confirmation. Push 0x82 confirms only its matching ACK. Receive codes 7/16 retain the standard MeshCore layouts; the App timestamps display/history with its own receipt time. Native signed adverts carry the fixed product name and public key without coordinates or Tags.
+
+Private V2 kind 6 is a Tag-discovery identity record, not a replacement direct-message protocol: an encrypted 96-byte body contains the 32-byte native public key and four 16-byte opaque Tag tokens. The decoder checks SHA-256(public key)[0:8] against the Node ID and exposes only locally matched Tags. Total wire size is 141 bytes. Direct messages themselves continue to use standard MeshCore encryption and routing.
+
+Private-text admission is checked before ACK generation. Missing issuance or an inactive App lease means no acceptance ACK and no offline inbox. Relaying remains independent. App local ignore rules also apply to direct text, without broadcasting a block or memo to other nodes.

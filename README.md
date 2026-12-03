@@ -9,8 +9,8 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 ## Behavior
 
 - Same-Tag listeners receive without membership approval or first advertising their interests.
-- Text and emoji use a 120-byte UTF-8 application budget and Node IDs.
-- Ordinary MeshCore private chat, identity/location advertisements and native channel text are outside the product interface.
+- Tag text and emoji use a 120-byte UTF-8 budget. Private text uses native MeshCore peer encryption and its 160-byte text budget. Both use Node IDs.
+- Native MeshCore plain private text and ACKs are supported. Location-free signed adverts introduce reply keys. Native public channel text, CLI messages and location advertisements remain blocked.
 - Mesh forwarding runs independently of the phone inbox; transport duplicate handling, path bounds and scheduling remain enabled.
 - The phone supplies time. Unknown time after boot is distinct from missing issuance.
 - One physical RST clears Bluetooth ownership for no-PIN re-pairing; normal software/OTA restart preserves bonds and identity.
@@ -25,7 +25,7 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 | `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Physical Android / dual-T9 integration |
 | `miohere-card` | `miohere_card` | **MioHere Card** | Build and software board checks; no physical Card acceptance |
 
-Current version: **MioHere-0.9.1**. The T9 is the Card interaction-test substitute. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
+Current version: **MioHere-0.10.0**. The T9 is the Card interaction-test substitute. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
 
 ## Build
 

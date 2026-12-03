@@ -91,17 +91,26 @@ std::size_t PrivateTagProtocol::match(const std::uint8_t* h,const std::uint8_t* 
 bool PrivateTagProtocol::encode(const std::uint8_t* p,std::size_t size,const char* tag,
     std::uint32_t now,const std::uint8_t prefix[8],std::uint8_t* out,std::size_t cap,std::size_t& written)const{
   written=0;if(!valid_||!p||!prefix||!out||size<17||size>160||p[0]!='I'||p[1]!='H'||p[2]!=1||!now)return false;
-  const auto kind=p[3];if(kind!=1&&kind!=2&&kind!=5)return false;
+  const auto kind=p[3];if(kind!=1&&kind!=2&&kind!=5&&kind!=6)return false;
   if(cap<kMaxWireSize)return false;
   std::memcpy(out,p,16);out[2]=2;out[16]=std::uint8_t(schedule_id_);
   put32(out+17,now);std::memcpy(out+21,prefix,8);
-  std::uint8_t key[32]{},auth[32]{};
+  std::uint8_t key[32]{},auth[32]{},digest[32]{};
   std::array<PrivateTagName,4> tags{};std::size_t count=0;
   if(kind==1){
     if(!parse_tags(p,size,16,tags,count))return false;
     for(std::uint8_t i=0;i<4;i++){if(i<count)token(out,i,tags[i].text,out+header+16*i);else padding(out,i,out+header+16*i);}
     derive("MioHere/v2/discovery-auth",nullptr,0,key);
     HmacSha256::compute(key,32,out,header+64,auth);std::memcpy(out+header+64,auth,16);written=header+80;
+  }else if(kind==6){
+    if(size<49 || !parse_tags(p,size,48,tags,count))return false;
+    Sha256::digest(p+16,32,digest);
+    if(!equal(digest,p+4,8))return false;
+    std::uint8_t body[96]{};std::memcpy(body,p+16,32);
+    for(std::uint8_t i=0;i<4;i++){if(i<count)token(out,i,tags[i].text,body+32+16*i);else padding(out,i,body+32+16*i);}
+    derive("MioHere/v2/node-identity",p+4,8,key);
+    if(!cipher(true,key,out,body,sizeof(body),out+header,out+header+sizeof(body)))return false;
+    written=header+sizeof(body)+16;std::memset(body,0,sizeof(body));
   }else if(kind==2){
     if(!valid_tag(tag)||size<18||p[16]>24||p[17]==0||p[17]>120||size!=18u+p[16]+p[17])return false;
     std::uint8_t scope[25]{};std::memcpy(scope,p+4,8);const auto len=std::strlen(tag);
@@ -136,6 +145,16 @@ bool PrivateTagProtocol::decode(const std::uint8_t* wire,std::size_t size,const 
     HmacSha256::compute(key,32,wire,header+64,digest);
     if(!equal(digest,wire+header+64,16))return false;
     matched=match(wire,wire+header,listening,count,tags);out.size=append_tags(p,16,tags,matched);
+  }else if(kind==6){
+    if(size!=header+96+16)return false;
+    std::uint8_t body[96]{},auth[16]{};
+    derive("MioHere/v2/node-identity",wire+4,8,key);std::memcpy(auth,wire+size-16,16);
+    if(!cipher(false,key,wire,wire+header,sizeof(body),body,auth))return false;
+    Sha256::digest(body,32,digest);if(!equal(digest,wire+4,8))return false;
+    matched=match(wire,body+32,listening,count,tags);
+    if(!matched)return false;
+    std::memcpy(p+16,body,32);out.size=append_tags(p,48,tags,matched);
+    std::memset(body,0,sizeof(body));
   }else if(kind==2){
     const auto length=size-header-16;if(length==0||length>120)return false;
     std::uint8_t plain[120]{},auth[16]{},scope[25]{};bool found=false;
