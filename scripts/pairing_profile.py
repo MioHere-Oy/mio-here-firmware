@@ -105,6 +105,15 @@ static SerialBLEInterface* instance = nullptr;
 extern "C" bool miohere_companion_accepting() {
   return instance && instance->isConnected() && miohere_foreground.active(millis()) && miohere_issuance_ready();
 }
+extern "C" bool miohere_delivery_pending() { return miohere_foreground.pendingDelivery(); }
+extern "C" bool miohere_delivery_event_mode() { return miohere_foreground.eventMode(); }
+extern "C" bool miohere_delivery_begin() {
+  return miohere_companion_accepting() && miohere_foreground.beginDelivery(millis());
+}
+extern "C" bool miohere_delivery_readable() {
+  return miohere_companion_accepting() && miohere_foreground.readable(millis());
+}
+extern "C" void miohere_delivery_drained() { miohere_foreground.drained(); }
 ''')
     text = replace_once(text, '    instance->_conn_handle = connection_handle;', '''    instance->_conn_handle = connection_handle;
     miohere_connect_started = millis();
@@ -219,8 +228,8 @@ extern "C" bool miohere_companion_accepting() {
         miohere_pair_trace("clear_bonds_end");
         if (miohere_bond_state()!=0) reply[5]=1;
         else {miohere_unpair_pending=true;miohere_unpair_started=millis();}
-      } else if (dest[4]==3 && len==6 && dest[5]<=1) {
-        if (dest[5]) miohere_foreground.touch(millis()); else miohere_foreground.stop();
+      } else if (dest[4]==3 && len==6 && dest[5]<=2) {
+        miohere_foreground.select(dest[5],millis());
       } else if (dest[4]==4 && len==5) {
         bytes=6+miohere_issuance_status(reply+6,sizeof(reply)-6);
       } else if (dest[4]==5 && len==5) {
@@ -237,9 +246,10 @@ extern "C" bool miohere_companion_accepting() {
         // lease. Suspend it while this secured-owner maintenance blocks the
         // loop; renew only a previously live lease before delivering the reply.
         const bool restore_lease=miohere_foreground.active(millis());
+        const uint8_t restore_mode=miohere_foreground.mode();
         miohere_foreground.stop();
         const bool restored=miohere_recovery_commit();
-        if(restore_lease)miohere_foreground.touch(millis());
+        if(restore_lease)miohere_foreground.select(restore_mode,millis());
         if(!restored)reply[5]=1;
       } else if (dest[4]==8 && len==53) {
         const auto size=miohere_recovery_enroll(dest+5,dest+37,reply+6,sizeof(reply)-6);

@@ -19,6 +19,7 @@ jobs:
       - run: python scripts/test_public_tree.py
       - run: python scripts/test_package_ota.py
       - run: python scripts/check_public_tree.py
+      - run: clang++ -std=c++17 tests/foreground_lease_test.cpp -o /tmp/miohere-lease-test && /tmp/miohere-lease-test
       - run: python scripts/build_firmware.py --prepare
       - run: pio run -e ${{ matrix.target }}
       - if: matrix.target == 'miohere_t9_companion_ble'

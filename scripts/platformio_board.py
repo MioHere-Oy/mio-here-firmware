@@ -18,6 +18,7 @@ runpy.run_path(str(project_root / 'scripts/interest_profile.py'))['apply_profile
 runpy.run_path(str(project_root / 'scripts/private_tag_profile.py'))['apply_profile'](upstream)
 runpy.run_path(str(project_root / 'scripts/direct_profile.py'))['apply_profile'](upstream)
 runpy.run_path(str(project_root / 'scripts/business_profile.py'))['apply_profile'](upstream)
+runpy.run_path(str(project_root / 'scripts/event_delivery_profile.py'))['apply_profile'](upstream)
 runpy.run_path(str(project_root / 'scripts/pairing_profile.py'))['install'](env, project_root, upstream)
 env.Append(CPPPATH=[str(project_root/'firmware/issuance/include'),
                    str(project_root/'firmware/issuance/include/ihere/security/tweetnacl'),
