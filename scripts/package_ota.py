@@ -4,6 +4,7 @@ import argparse
 import binascii
 import hashlib
 import json
+import re
 from pathlib import Path
 import struct
 import zipfile
@@ -17,7 +18,14 @@ APP_START = 0x26000
 APP_LIMIT = 0xCC000
 
 
-def package_ota(build_dir, environment, version="MioHere-0.9.1"):
+def application_version(binary):
+    versions = set(re.findall(rb"(?<![A-Za-z0-9-])MioHere-\d+\.\d+\.\d+\x00", binary))
+    if len(versions) != 1:
+        raise ValueError("Application must contain one unambiguous MioHere version")
+    return versions.pop()[:-1].decode("ascii")
+
+
+def package_ota(build_dir, environment):
     board, hardware = BOARDS[environment]
     with zipfile.ZipFile(build_dir / "firmware.zip") as source:
         if sorted(source.namelist()) != ["firmware.bin", "firmware.dat", "manifest.json"]:
@@ -30,6 +38,7 @@ def package_ota(build_dir, environment, version="MioHere-0.9.1"):
             or manifest["manifest"]["application"]["dat_file"] != "firmware.dat"):
         raise ValueError("Expected Legacy DFU application files")
     binary = contents["firmware.bin"]
+    version = application_version(binary)
     if not 8 <= len(binary) <= APP_LIMIT - APP_START or len(binary) % 4:
         raise ValueError("Application does not fit its flash region")
     stack, reset = struct.unpack_from("<II", binary)

@@ -17,6 +17,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install platformio==6.1.19 -r tests/requirements.txt
       - run: python scripts/test_public_tree.py
+      - run: python scripts/test_package_ota.py
       - run: python scripts/check_public_tree.py
       - run: python scripts/build_firmware.py --prepare
       - run: pio run -e ${{ matrix.target }}
