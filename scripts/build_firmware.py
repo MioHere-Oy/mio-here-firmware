@@ -17,8 +17,8 @@ REVISION = "81dbae592ffad40b4212bc0b37e82b38da08f4bc"
 ARCHIVE_SHA256 = "99d015a39abd4abe6046641ea5fcae754c7f096212384ac18a9f57d7bd40f97d"
 ARCHIVE_URL = f"https://codeload.github.com/meshcore-dev/MeshCore/zip/{REVISION}"
 FRAMEWORK_REVISION = "d541301665b40959682252911e57b11df3ee651a"
-FRAMEWORK_BUILD_SHA256 = "ff1558acc283d4398449e05da925cbef8f983cb7d1f9321db0b7c0027790dcc3"
-FRAMEWORK_BUILD_PATHS = {"cores", "libraries", "package.json", "platform.txt"}
+FRAMEWORK_BUILD_SHA256 = "68c29e4c02f6c545cff013e5e9b4316e8c8b0a0a277f79699a2135caa3fc8175"
+FRAMEWORK_BUILD_PATHS = {"boards.txt", "cores", "libraries", "package.json", "platform.txt"}
 FRAMEWORK_SUBMODULES = {"Adafruit_TinyUSB_Arduino", "Adafruit_nRFCrypto"}
 
 
