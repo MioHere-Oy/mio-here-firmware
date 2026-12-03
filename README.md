@@ -25,7 +25,7 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 | `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Physical Android / dual-T9 integration |
 | `miohere-card` | `miohere_card` | **MioHere Card** | Build and software board checks; no physical Card acceptance |
 
-Current version: **MioHere-0.10.0**. The T9 is the Card interaction-test substitute. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
+Current version: **MioHere-0.10.1**. The T9 is the Card interaction-test substitute. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
 
 ## Build
 
