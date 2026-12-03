@@ -1,4 +1,5 @@
 #include "ihere/security/private_tag_protocol.hpp"
+#include "../../../common/MioHereEmojiCatalog.h"
 #include "ihere/security/sha256_hmac.hpp"
 #include <ChaChaPoly.h>
 #include <Crypto.h>
@@ -103,11 +104,11 @@ bool PrivateTagProtocol::encode(const std::uint8_t* p,std::size_t size,const cha
     derive("MioHere/v2/discovery-auth",nullptr,0,key);
     HmacSha256::compute(key,32,out,header+64,auth);std::memcpy(out+header+64,auth,16);written=header+80;
   }else if(kind==6){
-    if(size<49 || !parse_tags(p,size,48,tags,count))return false;
+    if(size<51 || (unsigned(p[48])|(unsigned(p[49])<<8))>=MIOHERE_NODE_AVATAR_COUNT || !parse_tags(p,size,50,tags,count))return false;
     Sha256::digest(p+16,32,digest);
     if(!equal(digest,p+4,8))return false;
-    std::uint8_t body[96]{};std::memcpy(body,p+16,32);
-    for(std::uint8_t i=0;i<4;i++){if(i<count)token(out,i,tags[i].text,body+32+16*i);else padding(out,i,body+32+16*i);}
+    std::uint8_t body[98]{};std::memcpy(body,p+16,34);
+    for(std::uint8_t i=0;i<4;i++){if(i<count)token(out,i,tags[i].text,body+34+16*i);else padding(out,i,body+34+16*i);}
     derive("MioHere/v2/node-identity",p+4,8,key);
     if(!cipher(true,key,out,body,sizeof(body),out+header,out+header+sizeof(body)))return false;
     written=header+sizeof(body)+16;std::memset(body,0,sizeof(body));
@@ -146,14 +147,15 @@ bool PrivateTagProtocol::decode(const std::uint8_t* wire,std::size_t size,const 
     if(!equal(digest,wire+header+64,16))return false;
     matched=match(wire,wire+header,listening,count,tags);out.size=append_tags(p,16,tags,matched);
   }else if(kind==6){
-    if(size!=header+96+16)return false;
-    std::uint8_t body[96]{},auth[16]{};
+    if(size!=header+98+16)return false;
+    std::uint8_t body[98]{},auth[16]{};
     derive("MioHere/v2/node-identity",wire+4,8,key);std::memcpy(auth,wire+size-16,16);
     if(!cipher(false,key,wire,wire+header,sizeof(body),body,auth))return false;
     Sha256::digest(body,32,digest);if(!equal(digest,wire+4,8))return false;
-    matched=match(wire,body+32,listening,count,tags);
+    if((unsigned(body[32])|(unsigned(body[33])<<8))>=MIOHERE_NODE_AVATAR_COUNT)return false;
+    matched=match(wire,body+34,listening,count,tags);
     if(!matched)return false;
-    std::memcpy(p+16,body,32);out.size=append_tags(p,48,tags,matched);
+    std::memcpy(p+16,body,34);out.size=append_tags(p,50,tags,matched);
     std::memset(body,0,sizeof(body));
   }else if(kind==2){
     const auto length=size-header-16;if(length==0||length>120)return false;

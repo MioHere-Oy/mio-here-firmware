@@ -117,6 +117,7 @@ identity_key = HKDF(algorithm=hashes.SHA256(),length=32,salt=struct.pack('<I',7)
     info=b'MioHere/v2/node-identity\0'+identity_wire[4:12]).derive(bytes([0x22])*32)
 identity_plain = ChaCha20Poly1305(identity_key).decrypt(identity_wire[21:29]+identity_wire[12:16],identity_wire[29:],identity_wire[:29])
 assert identity_plain[:32] == bytes([0x77])*32 and b'hiking' not in identity_wire
+assert len(identity_plain) == 98 and struct.unpack_from('<H',identity_plain,32)[0] == 600
 import hmac
 proof=(out/'recovery-proof-vector.bin').read_bytes()
 recovery_mac_key=HKDF(algorithm=hashes.SHA256(),length=32,salt=b'0011223344556677',
