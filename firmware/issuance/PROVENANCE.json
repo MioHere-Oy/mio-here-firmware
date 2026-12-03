@@ -1,0 +1,125 @@
+{
+  "purpose": "Reusable issuance verifier/storage from owner-provided source; original source-relative paths and import-checkpoint hashes retained. No secret material copied.",
+  "files": [
+    {
+      "source": "owner-source:include/ihere/diagnostics/logger.hpp",
+      "target": "firmware/issuance/include/ihere/diagnostics/logger.hpp",
+      "sha256": "64d34e3be44a1f9144842a52ad82c7434140dd608b5236f9ff0063794cf8c6c1"
+    },
+    {
+      "source": "owner-source:include/ihere/security/auth.hpp",
+      "target": "firmware/issuance/include/ihere/security/auth.hpp",
+      "sha256": "69090df04c1aad990d6461ce374d01dd73b61355189316c8f52341757a54d39b"
+    },
+    {
+      "source": "owner-source:include/ihere/security/sha256_hmac.hpp",
+      "target": "firmware/issuance/include/ihere/security/sha256_hmac.hpp",
+      "sha256": "3ec0c5dbc063e666b1f1fea670c02a515984d0ef22ee7a4eb0ef9c1eb5b5263f"
+    },
+    {
+      "source": "owner-source:include/ihere/security/compact_manifest_verifier.hpp",
+      "target": "firmware/issuance/include/ihere/security/compact_manifest_verifier.hpp",
+      "sha256": "1b3a76040b97cd6bee478e4b1f4997424ef5889e1ffa39d6e9fe78b20b080213"
+    },
+    {
+      "source": "owner-source:include/ihere/security/ed25519_manifest_verifier.hpp",
+      "target": "firmware/issuance/include/ihere/security/ed25519_manifest_verifier.hpp",
+      "sha256": "13adabd8dda9f9f42439a6a48ce9a5529895b32a2024a489fcbcf8382ff56651"
+    },
+    {
+      "source": "owner-source:include/ihere/security/provisioning_payload.hpp",
+      "target": "firmware/issuance/include/ihere/security/provisioning_payload.hpp",
+      "sha256": "a14aa37d1ee261155caabb293ad649f89a7941dd582bb8202a416f38774caa22"
+    },
+    {
+      "source": "owner-source:include/ihere/security/manifest_install_service.hpp",
+      "target": "firmware/issuance/include/ihere/security/manifest_install_service.hpp",
+      "sha256": "ae158ea85856b437653eb3422639b8d69e64a8b16e62575a5be95cc0a3c424cf"
+    },
+    {
+      "source": "owner-source:include/ihere/security/provisioning_activation_service.hpp",
+      "target": "firmware/issuance/include/ihere/security/provisioning_activation_service.hpp",
+      "sha256": "30f2bfab336086a42bf1755b5d5155a7d3389d79338b417c32ea819bf845f266"
+    },
+    {
+      "source": "owner-source:include/ihere/security/runtime_auth_store.hpp",
+      "target": "firmware/issuance/include/ihere/security/runtime_auth_store.hpp",
+      "sha256": "3c140669b00709ab4430fb6c277aca33c2a7bcf8d8b419e684cc9b3a0e215deb"
+    },
+    {
+      "source": "owner-source:include/ihere/storage/key_storage.hpp",
+      "target": "firmware/issuance/include/ihere/storage/key_storage.hpp",
+      "sha256": "418d8e8824ae6adad8e7bcb4c94abb3eaf431bb27c417086da7dc58114243777"
+    },
+    {
+      "source": "owner-source:include/ihere/storage/key_record_codec.hpp",
+      "target": "firmware/issuance/include/ihere/storage/key_record_codec.hpp",
+      "sha256": "171ad9def9fc79cdd2c0187f78f1e769717fdbc9ef7c0117697eb20d3091340e"
+    },
+    {
+      "source": "owner-source:include/ihere/storage/flash_key_storage.hpp",
+      "target": "firmware/issuance/include/ihere/storage/flash_key_storage.hpp",
+      "sha256": "e18d1f7e27202086da8728177c34779a5c49b3a3b7236df5a64697779899639d"
+    },
+    {
+      "source": "owner-source:include/ihere/security/tweetnacl/tweetnacl.h",
+      "target": "firmware/issuance/include/ihere/security/tweetnacl/tweetnacl.h",
+      "sha256": "b6284b2474b0dabfc5d3163b12c0b9673f67c1a9d1eb939460cfdb35523f4c6a"
+    },
+    {
+      "source": "owner-source:src/security/sha256_hmac.cpp",
+      "target": "firmware/issuance/src/security/sha256_hmac.cpp",
+      "sha256": "dc022b521bb518ab188f42bbd2c9009ef3ce1fb8af1d1df9501101050ddb2f59"
+    },
+    {
+      "source": "owner-source:src/security/ed25519_manifest_verifier.cpp",
+      "target": "firmware/issuance/src/security/ed25519_manifest_verifier.cpp",
+      "sha256": "2ecb1d265507d9108b29f63c134c3195548e789fddb5bd3084e8fcfec5f124b5"
+    },
+    {
+      "source": "owner-source:src/security/provisioning_payload.cpp",
+      "target": "firmware/issuance/src/security/provisioning_payload.cpp",
+      "sha256": "4b468943462c01a68ab759cd04e799072b14f7c3ac9949d353852e2a9a9b2052"
+    },
+    {
+      "source": "owner-source:src/security/manifest_install_service.cpp",
+      "target": "firmware/issuance/src/security/manifest_install_service.cpp",
+      "sha256": "8ca7513df23a484ef86d25a4571d3ec44f58b138d50508556252b439ad8ec79f"
+    },
+    {
+      "source": "owner-source:src/security/provisioning_activation_service.cpp",
+      "target": "firmware/issuance/src/security/provisioning_activation_service.cpp",
+      "sha256": "5410cf4cb905fbeb3937d20edcd17ca7f9ac418feb365d12dd5aeca6620d6888"
+    },
+    {
+      "source": "owner-source:src/security/runtime_auth_store.cpp",
+      "target": "firmware/issuance/src/security/runtime_auth_store.cpp",
+      "sha256": "33822201e8414a9719bd27e7f6395c25a50f4df12a1972b6a80a5eb486a2ceb7"
+    },
+    {
+      "source": "owner-source:src/storage/key_record_codec.cpp",
+      "target": "firmware/issuance/src/storage/key_record_codec.cpp",
+      "sha256": "ecac5452173b9437f63f3da46394ad399fc4e1fb6bb8b2c05a0eec8a35590887"
+    },
+    {
+      "source": "owner-source:src/storage/flash_key_storage.cpp",
+      "target": "firmware/issuance/src/storage/flash_key_storage.cpp",
+      "sha256": "da5de86213fb034636be0eff4ca56a8fa683a0b7969867fefe4433a5237cc4b7"
+    },
+    {
+      "source": "owner-source:src/security/tweetnacl/tweetnacl.c",
+      "target": "firmware/issuance/src/security/tweetnacl/tweetnacl.c",
+      "sha256": "adc25389b4ddbf4163c01f8dc45f1542aaa6a65ee89abf0c950c3337f461ca66"
+    },
+    {
+      "source": "owner-source:src/security/tweetnacl/randombytes_stub.c",
+      "target": "firmware/issuance/src/security/tweetnacl/randombytes_stub.c",
+      "sha256": "6f617e4fb7635d65524678bd45d88991ac8a0d95c1b7d518c271b80e39fde342"
+    },
+    {
+      "source": "owner-source:include/ihere/core/types.hpp",
+      "target": "firmware/issuance/include/ihere/core/types.hpp",
+      "sha256": "3dc5a823aac34e5f1a0c6c2fc937fc1216e977b072b7787f858442b92cc9be66"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "application_start": 155648,
+  "application_limit": 835584,
+  "issuance_start": 835584,
+  "issuance_size": 32768,
+  "existing_filesystem_start": 868352,
+  "page_size": 4096
+}

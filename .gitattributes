@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.bin binary
+*.uf2 binary
+*.hex text eol=lf

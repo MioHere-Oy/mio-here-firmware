@@ -1,0 +1,24 @@
+name: Firmware checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [miohere_t9_companion_ble, miohere-card, lilygo_t_echo_companion_ble]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.1.19 -r tests/requirements.txt
+      - run: python scripts/test_public_tree.py
+      - run: python scripts/check_public_tree.py
+      - run: python scripts/build_firmware.py --prepare
+      - run: pio run -e ${{ matrix.target }}
+      - if: matrix.target == 'miohere_t9_companion_ble'
+        run: python tests/run_issuance_core_tests.py
