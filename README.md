@@ -43,6 +43,15 @@ Preparation verifies pinned source identities and downloads dependencies into ig
 
 Each build produces `.pio/build/<environment>/miohere-<board>-ota.zip`: application image, DFU metadata and `miohere.json`. Bootloader/SoftDevice updates are excluded. Board-supported USB recovery artifacts are produced only where the family/layout is known. Never cross-flash board packages.
 
+Card builds also produce `firmware-card.uf2` for USB drag-and-drop installation.
+It uses the generic nRF52840 application family `0xADA52840`, supported by
+Adafruit-compatible UF2 bootloaders, and requires S140 6.1.1 with application
+start `0x26000`. A mounted USB drive alone does not establish compatibility;
+check its `INFO_UF2.TXT` and bootloader documentation. Factory Card bootloaders
+have not been physically inspected. This file updates only the application,
+not the bootloader or SoftDevice. Firmware installation does not issue device
+authorization material. App Bluetooth updates continue to use the OTA ZIP.
+
 | Region | Range |
 | --- | --- |
 | Application | `0x26000` to exclusive `0xCC000` |
