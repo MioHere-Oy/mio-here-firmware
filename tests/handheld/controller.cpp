@@ -175,13 +175,43 @@ static void run() {
   press(Key::Down);
   press(Key::Ok);
   assert(page == Page::Ignored && prefs.ignores(remoteId));
+  for (unsigned i = 0; i < inbox.size; ++i) {
+    auto &message = inbox.newest(i);
+    assert(message.state != Message::Received ||
+           memcmp(message.node, remoteId, 8));
+  }
+  press(Key::Left);
+  assert(page == Page::Reason && choice == Reasons::Spam);
+  press(Key::Up);
+  press(Key::Up);
+  press(Key::Ok);
+  assert(page == Page::CustomReason);
+  press(Key::D0);
+  press(Key::Ok);
+  assert(page == Page::CustomReason);
+  press(Key::Del);
+  press(Key::D5);
+  InternalFS.fail = true;
+  press(Key::Ok);
+  assert(page == Page::CustomReason &&
+         localRecord.reasons.rows[0].kind == Reasons::Spam);
+  InternalFS.fail = false;
+  press(Key::Ok);
+  assert(page == Page::Ignored &&
+         !strcmp(localRecord.reasons.rows[0].note, "j"));
+  press(Key::Left);
+  press(Key::Ok);
+  assert(page == Page::CustomReason && !strcmp(editor.text(), "j"));
+  press(Key::Back);
+  press(Key::Back);
+  assert(page == Page::Ignored);
   auto retained = inbox.size;
   deliver(remote, "ignored");
   direct(remote, "ignored");
   assert(inbox.size == retained);
   press(Key::Ok);
   press(Key::Ok);
-  assert(!prefs.ignores(remoteId));
+  assert(!prefs.ignores(remoteId) && inbox.size == retained + 1);
   press(Key::Back);
   navigate(13);
   press(Key::Ok);

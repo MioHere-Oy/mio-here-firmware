@@ -106,7 +106,7 @@ struct Message {
     if (origin)
       snprintf(tag, sizeof(tag), "%s", origin);
   }
-  bool unread = false;
+  bool unread = false, hidden = false;
   uint32_t timestamp = 0;
   uint8_t node[8]{};
   char tag[17]{};
@@ -123,29 +123,53 @@ struct Message {
 template <unsigned N> class Inbox {
   Message entries[N]{};
   uint32_t sequence = 0;
-  unsigned next = 0;
+  unsigned next = 0, retained = 0;
+  static_assert(N > 0 && N <= 255, "Inbox indices must fit in a byte");
+  uint8_t visible[N]{};
+  void reindex() {
+    size = 0;
+    for (unsigned i = 0; i < retained; ++i) {
+      unsigned slot = (next + N - 1 - i) % N;
+      if (!entries[slot].hidden)
+        visible[size++] = slot;
+    }
+  }
 
 public:
   unsigned size = 0;
+  void hideReceived(const uint8_t *node, bool hidden) {
+    for (auto &m : entries) {
+      if (m.state == Message::Received && !memcmp(m.node, node, 8)) {
+        m.hidden = hidden;
+        if (hidden)
+          m.unread = false;
+      }
+    }
+    reindex();
+  }
   Message &push() {
     auto &entry = entries[next];
     entry = Message{};
     entry.hops = 255; // Keep unused messages zero-initialized in BSS.
     entry.serial = ++sequence;
     next = (next + 1) % N;
-    if (size < N)
-      ++size;
+    if (retained < N)
+      ++retained;
+    reindex();
     return entry;
   }
   Message &incoming(uint32_t stamp, bool browsing, unsigned &position,
                     unsigned &offset) {
-    if (browsing && size) {
-      if (position + 1 < N)
-        ++position;
-      else
-        offset = 0;
-    }
+    const bool keep = browsing && size;
     auto &m = push();
+    if (keep) {
+      if (position + 1 < size)
+        ++position;
+      else {
+        position = size - 1;
+        offset = 0;
+      }
+    }
     m.unread = true;
     m.timestamp = stamp;
     return m;
@@ -157,9 +181,7 @@ public:
         ++count;
     return count;
   }
-  Message &newest(unsigned index) {
-    return entries[(next + N - 1 - index) % N];
-  }
+  Message &newest(unsigned index) { return entries[visible[index]]; }
   void bindDirect(Message &target, const uint8_t *key, const char *heardTag) {
     // Preserve the original local discovery context while a thread survives.
     for (unsigned i = 1; i < size; ++i) {

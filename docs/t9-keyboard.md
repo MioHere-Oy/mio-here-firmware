@@ -223,6 +223,11 @@ can trigger a new-node alert again.
 DEL on a heard node opens the reason menu. Choose a preset or enter a local
 note of up to 48 UTF-8 bytes. Ignored nodes can be reviewed and unblocked with
 confirmation from the home menu even without a recent radio introduction.
+Press Left in Ignored nodes to replace the reason without unblocking. A
+failed save preserves the previous reason. Ignoring hides retained incoming
+messages from that node and clears their unread indicators. Outgoing
+messages remain visible. Unblocking shows still-retained history without
+replaying alerts. Messages skipped while ignored cannot be recovered.
 Reasons and sound preferences are device-local. No reason is sent over the air.
 Version 1 settings are verified and migrated when next saved. The checksum
 detects accidental damage and does not provide confidentiality.

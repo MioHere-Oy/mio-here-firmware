@@ -151,6 +151,23 @@ bool commitChannel(MyMesh &radio, int slot, const ChannelDetails &next) {
 namespace {
 void block(unsigned kind, const char *note) {
   if (prefs.ignores(recipient.id)) {
+    if (peerOrigin == Page::Ignored && peerChoice < prefs.blockedCount &&
+        !memcmp(prefs.blocked[peerChoice], recipient.id, 8)) {
+      auto &detail = localRecord.reasons.rows[peerChoice];
+      auto previous = detail;
+      detail = Reasons::Detail{};
+      detail.kind = kind;
+      snprintf(detail.note, sizeof(detail.note), "%s", note);
+      if (!persist()) {
+        detail = previous;
+        return;
+      }
+      editor.clear();
+      go(Page::Ignored);
+      choice = peerChoice;
+      show("Reason saved");
+      return;
+    }
     go(Page::Ignored);
     return;
   }
@@ -167,6 +184,7 @@ void block(unsigned kind, const char *note) {
     detail = Reasons::Detail{};
     return;
   }
+  inbox.hideReceived(recipient.id, true);
   heat.forget(recipient.id);
   nearby.forget(recipient.id);
   editor.clear();
@@ -192,6 +210,7 @@ void unblock(unsigned at) {
     localRecord.reasons.rows[at] = original;
     return;
   }
+  inbox.hideReceived(id, false);
   go(Page::Ignored);
   show("Ignore removed");
 }
@@ -470,6 +489,15 @@ void key(Key k, uint32_t now) {
       picker.select(k);
   } else if (page == Page::Ignored && prefs.blockedCount) {
     move(choice, prefs.blockedCount, k);
+    if (k == Key::Left) {
+      peerOrigin = Page::Ignored;
+      peerChoice = choice;
+      recipient = Peer{};
+      memcpy(recipient.id, prefs.blocked[choice], 8);
+      go(Page::Reason);
+      choice = localRecord.reasons.rows[peerChoice].kind;
+      return;
+    }
     if (k == Key::Ok || k == Key::Del)
       page = Page::Unignore;
   } else if (page == Page::Unignore && k == Key::Ok) {
@@ -479,13 +507,15 @@ void key(Key k, uint32_t now) {
     if (k == Key::Ok) {
       if (choice == Reasons::Other) {
         editor.clear();
+        if (peerOrigin == Page::Ignored && peerChoice < prefs.blockedCount)
+          editor.load(localRecord.reasons.rows[peerChoice].note);
         go(Page::CustomReason);
       } else
         block(choice, "");
     }
   } else if (page == Page::CustomReason) {
     if (k == Key::Ok) {
-      if (editor.length())
+      if (editor.length() && strspn(editor.text(), " ") < editor.length())
         block(Reasons::Other, editor.text());
       else
         show("Enter a reason");
@@ -1128,7 +1158,8 @@ void render() {
       } else
         v.line(2, "%s", tr(reasons[detail.kind]));
       v.line(5, "%s",
-             tr(page == Page::Unignore ? "OK Allow  Back No" : "OK Unignore"));
+             tr(page == Page::Unignore ? "OK Allow  Back No"
+                                       : "< Edit  OK Unignore"));
     } else
       v.line(2, "%s", tr("No ignored nodes"));
   } else if (page == Page::Feeds) {

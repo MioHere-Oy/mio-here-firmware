@@ -437,6 +437,36 @@ int main() {
     id[7] = 1;
     assert(nodes.lookup(id));
   }
+  {
+    Inbox<3> visible;
+    uint8_t sender[8] = {5};
+    auto &first = visible.push();
+    memcpy(first.node, sender, 8);
+    first.unread = true;
+    auto &own = visible.push();
+    memcpy(own.node, sender, 8);
+    own.privateChat = true;
+    own.ack = 88;
+    own.state = Message::Pending;
+    auto &third = visible.push();
+    third.node[0] = 9;
+    third.unread = true;
+    visible.hideReceived(sender, true);
+    assert(visible.size == 2 && visible.unread() == 1 &&
+           visible.newest(1).ack == 88);
+    assert(visible.acknowledge(88) && own.state == Message::Delivered);
+    visible.hideReceived(sender, false);
+    assert(visible.size == 3 && visible.unread() == 1 &&
+           visible.newest(2).node[0] == 5);
+    visible.hideReceived(sender, true);
+    unsigned pos = 1, off = 1;
+    visible.incoming(5, true, pos, off);
+    assert(pos == 2 && off == 1 && visible.newest(pos).ack == 88);
+    visible.hideReceived(sender, false);
+    assert(visible.size == 3);
+    visible.incoming(6, true, pos, off);
+    assert(pos == 2 && off == 0 && visible.newest(pos).node[0] == 9);
+  }
   Inbox<2> history;
   unsigned position = 0, offset = 0;
   history.incoming(100, false, position, offset);
