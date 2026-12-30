@@ -4,6 +4,7 @@
 #include "Feeds.h"
 #include "MioHereEmojiCatalog.h"
 #include "Preferences.h"
+#include "Timing.h"
 #include "ihere/security/sha256_hmac.hpp"
 #include <stddef.h>
 
@@ -25,6 +26,7 @@ struct StoredOptions {
   }
   Grant grants[8]{};
   Contacts contacts{};
+  Timing timing{};
   uint8_t checksum[32]{};
   void hash(uint8_t *out,
             size_t bytes = offsetof(StoredOptions, checksum)) const {
@@ -32,7 +34,7 @@ struct StoredOptions {
                                     bytes, out);
   }
   void encode(const Preferences &options, const Feeds &feeds, bool finnish) {
-    version = finnish ? 0x85 : 5;
+    version = finnish ? 0x86 : 6;
     preferences = options;
     count = feeds.count;
     memset(keys, 0, sizeof(keys));
@@ -47,7 +49,8 @@ struct StoredOptions {
     const bool v2 = size == offsetof(StoredOptions, avatar) + 32;
     const bool v3 = size == offsetof(StoredOptions, grants) + 32;
     const bool v4 = size == offsetof(StoredOptions, contacts) + 32;
-    if (!legacy && !v2 && !v3 && !v4 && size != sizeof(*this))
+    const bool v5 = size == offsetof(StoredOptions, timing) + 32;
+    if (!legacy && !v2 && !v3 && !v4 && !v5 && size != sizeof(*this))
       return false;
     size_t payload = size - 32;
     const auto *stored = reinterpret_cast<const uint8_t *>(this) + payload;
@@ -57,8 +60,13 @@ struct StoredOptions {
                              : v2   ? 2
                              : v3   ? 3
                              : v4   ? 4
-                                    : 5) ||
+                             : v5   ? 5
+                                    : 6) ||
         count > 8 || preferences.blockedCount > 32 || memcmp(stored, check, 32))
+      return false;
+    if (legacy || v2 || v3 || v4 || v5)
+      timing = Timing{};
+    if (!timing.valid())
       return false;
     if (legacy || v2 || v3 || v4)
       contacts = Contacts{};

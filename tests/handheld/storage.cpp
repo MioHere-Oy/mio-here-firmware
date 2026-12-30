@@ -57,6 +57,15 @@ int main() {
   assert(!book.put(first, " ") && !book.put(first, "12345678901234567"));
   assert(!strcmp(book.name(first), "Oulu"));
   record.encode(prefs, feeds, fi);
+  StoredOptions v5 = record;
+  v5.version = 0x85;
+  v5.hash(reinterpret_cast<uint8_t *>(&v5) + offsetof(StoredOptions, timing),
+          offsetof(StoredOptions, timing));
+  assert(v5.decode(offsetof(StoredOptions, timing) + 32, prefs, feeds, fi));
+  assert(v5.timing.interval() == 40 && v5.timing.window() == 120 &&
+         v5.contacts.count == 2 && fi);
+  record.timing = {3, 2};
+  record.encode(prefs, feeds, fi);
   StoredOptions copy = record;
   assert(copy.decode(sizeof(copy), prefs, feeds, fi));
   assert(feeds.sources[0].grant.delegated &&
@@ -74,6 +83,11 @@ int main() {
   assert(v2.avatarId() == 0 && fi && !v2.alerts.mask("trail"));
   assert(!copy.alerts.mask("trail") &&
          !strcmp(copy.reasons.rows[0].note, "custom"));
+  assert(copy.timing.interval() == 300 && copy.timing.window() == 600);
+  auto invalid = copy;
+  invalid.timing.announce = 4;
+  invalid.encode(prefs, feeds, fi);
+  assert(!invalid.decode(sizeof(invalid), prefs, feeds, fi));
   assert(copy.contacts.count == 2 &&
          !strcmp(copy.contacts.name(second), "Järvi"));
   copy.contacts.erase(0);

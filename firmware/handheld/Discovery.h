@@ -42,11 +42,16 @@ template <unsigned N> class Observations {
     uint32_t sent, seen;
   };
   Entry rows[N]{};
-  static bool fresh(const Entry &e, uint32_t now) {
-    return e.sent && now >= e.seen && now - e.seen < 120;
+  unsigned seconds = 0;
+  bool fresh(const Entry &e, uint32_t now) const {
+    return e.sent && now >= e.seen && now - e.seen < (seconds ? seconds : 120);
   }
 
 public:
+  void window(unsigned value) {
+    if (value == 120 || value == 300 || value == 600)
+      seconds = value;
+  }
   void forget(const uint8_t *id) {
     for (auto &e : rows)
       if (e.sent && !memcmp(id, e.node, 8))

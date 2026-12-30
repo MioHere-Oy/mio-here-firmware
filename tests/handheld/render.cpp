@@ -1,3 +1,4 @@
+#include "BusinessMenu.h"
 #include "OledRenderer.h"
 #include "Ui.h"
 #include <assert.h>
@@ -89,4 +90,30 @@ int main() {
   compose.line(5, "Up Emoji  OK Send");
   draw.paint(compose.rows, -1);
   save("compose.raw");
+  BusinessMenu advanced;
+  MioHereBusinessSettings live;
+  auto press = [&](Key key) { advanced.key(key, live, Timing{}); };
+  auto preview = [&](const char *name, bool fi) {
+    View v;
+    v.finnish = fi;
+    advanced.paint(v, {1024, 3002, 12, 367, 83464, 90876, 165730, 17132});
+    draw.paint(v.rows, v.focus);
+    save(name);
+  };
+  press(Key::Ok);
+  press(Key::Ok);
+  preview("routing.raw", false);
+  live.floodMaxHops = 10;
+  press(Key::Ok);
+  preview("conflict.raw", true);
+  press(Key::Back);
+  press(Key::Down);
+  press(Key::Ok);
+  press(Key::Left);
+  preview("schedule.raw", true);
+  press(Key::Back);
+  press(Key::Down);
+  press(Key::Ok);
+  press(Key::Right);
+  preview("traffic.raw", false);
 }

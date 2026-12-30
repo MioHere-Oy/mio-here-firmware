@@ -1,4 +1,5 @@
 #include "AreaReceiver.h"
+#include "BusinessMenu.h"
 #include "DirectKeys.h"
 #include "Discovery.h"
 #include "HeardNodes.h"
@@ -65,10 +66,7 @@ void notifyLocal(bool enabled) {
 }
 const char *tr(const char *text) { return translate(finnish, text); }
 constexpr char feedName[] = "#miohere-announcements";
-MioHereBusinessSettings tuning;
-constexpr const char *routing[] = {"Max hops", "Path hash bytes",
-                                   "RX delay x1000", "Flood delay x1000",
-                                   "Direct delay x1000"};
+BusinessMenu advanced;
 enum class Page {
   Home,
   Avatar,
@@ -305,32 +303,10 @@ void send(bool dm) {
 }
 constexpr const char *home[] = {
     "Tag channels",  "Messages",      "Heard nodes",  "Discovery",
-    "Radio details", "Routing",       "Signed feeds", "Language",
+    "Radio details", "Advanced",      "Signed feeds", "Language",
     "Alerts",        "Ignored nodes", "Avatar",       "Contacts",
     "Chats",         "Withdraw area", "Offline map",  "Key test"};
 constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
-void adjust(int step) {
-  auto change = [step](int value, int low, int high, int factor) {
-    return constrain(value + step * factor, low, high);
-  };
-  switch (choice) {
-  case 0:
-    tuning.floodMaxHops = change(tuning.floodMaxHops, 1, 64, 1);
-    break;
-  case 1:
-    tuning.pathHashBytes = change(tuning.pathHashBytes, 1, 3, 1);
-    break;
-  case 2:
-    tuning.rxDelayMilli = change(tuning.rxDelayMilli, 0, 20000, 100);
-    break;
-  case 3:
-    tuning.floodTxDelayMilli = change(tuning.floodTxDelayMilli, 0, 2000, 50);
-    break;
-  case 4:
-    tuning.directTxDelayMilli = change(tuning.directTxDelayMilli, 0, 2000, 50);
-    break;
-  }
-}
 bool mayLocate() {
   if (!storeReady || companionConnected || !discovery ||
       !prefs.shares(active) || !miohere_issuance_ready())
@@ -351,7 +327,7 @@ void key(Key k, uint32_t now) {
   }
   if (k == Key::HoldDel)
     k = Key::Back;
-  if (k == Key::Back) {
+  if (k == Key::Back && page != Page::Settings) {
     if (page == Page::AreaWait || page == Page::AreaSetup) {
       gps.cancel();
       go(Page::Heat);
@@ -507,7 +483,7 @@ void key(Key k, uint32_t now) {
         show("Discovery on");
       } else {
         if (choice == 5)
-          tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
+          advanced = BusinessMenu{};
         if (choice == 10)
           picker = {localRecord.avatarId(), false};
         if (targets[choice] == Page::Chats)
@@ -1085,11 +1061,31 @@ void key(Key k, uint32_t now) {
     if (k == Key::Right || k == Key::Down || k == Key::Ok)
       choice = (choice + 1) % 3;
   } else if (page == Page::Settings) {
-    move(choice, 5, k);
-    if (k == Key::Left || k == Key::Right)
-      adjust(k == Key::Left ? -1 : 1);
-    if (k != Key::Ok)
+    const auto action =
+        advanced.key(k, MioHereBusinessSettings::read(*mesh->getNodePrefs()),
+                     localRecord.timing);
+    if (action == BusinessMenu::Close) {
+      go(Page::Home);
       return;
+    }
+    if (action == BusinessMenu::SaveTiming) {
+      auto old = localRecord.timing;
+      localRecord.timing = advanced.timing;
+      if (!persist()) {
+        localRecord.timing = old;
+        return;
+      }
+      nearby.window(localRecord.timing.window());
+      if (discovery)
+        nextAdvert = now + localRecord.timing.delayMs(
+                               random(2 * localRecord.timing.spreadMs() + 1));
+      advanced.saved();
+      show("Timing saved");
+      return;
+    }
+    if (action != BusinessMenu::SaveRouting)
+      return;
+    const auto &tuning = advanced.routing;
     if (!miohere_issuance_ready() || !tuning.valid()) {
       show("Check auth / time");
       return;
@@ -1098,6 +1094,7 @@ void key(Key k, uint32_t now) {
     const auto before = MioHereBusinessSettings::read(live);
     tuning.apply(live);
     static NodePrefs check;
+    check.path_hash_mode = 255;
     bool saved = store.savePrefs(live);
     if (saved)
       store.loadPrefs(check);
@@ -1106,8 +1103,10 @@ void key(Key k, uint32_t now) {
       if (saved)
         store.savePrefs(live);
       show("Not saved. Retry");
-    } else
+    } else {
+      advanced.saved();
       show("Routing saved");
+    }
   }
 }
 bool *readAfterPaint = nullptr;
@@ -1597,13 +1596,12 @@ void render() {
       v.line(5, "%s", tr("< Label  OK Message"));
     }
   } else if (page == Page::Settings) {
-    const unsigned values[] = {tuning.floodMaxHops, tuning.pathHashBytes,
-                               tuning.rxDelayMilli, tuning.floodTxDelayMilli,
-                               tuning.directTxDelayMilli};
-    v.line(0, "%s %u/5", tr("Routing"), choice + 1);
-    v.line(1, "%s", tr(routing[choice]));
-    v.line(2, "< %u >", values[choice]);
-    v.line(5, tr("OK Save  Back Cancel"));
+    advanced.paint(v, {mesh->getNumSentFlood(), mesh->getNumRecvFlood(),
+                       mesh->getNumSentDirect(), mesh->getNumRecvDirect(),
+                       uint32_t(mesh->getTotalAirTime()),
+                       uint32_t(mesh->getReceiveAirTime()),
+                       uint32_t(mesh->getRemainingTxBudget()),
+                       uint32_t(millis() / 1000)});
   }
   const bool writing = page == Page::Channel || page == Page::Direct;
   if (writing)
@@ -1825,6 +1823,7 @@ void tick(MyMesh &radio, bool connected) {
     mesh = &radio;
     panel.begin();
     storeReady = localRecord.load(prefs, feeds, finnish);
+    nearby.window(localRecord.timing.window());
     for (unsigned i = 0; i < feeds.count; ++i) {
       auto &src = feeds.sources[i];
       if (src.grant.delegated && !src.grant.verify(src.key, verifyGrant)) {
@@ -1885,8 +1884,8 @@ void tick(MyMesh &radio, bool connected) {
       show("Discovery retry");
       nextAdvert = now + 15000;
     } else {
-      // Independent jitter within the App's default 40 s +/- 20% interval.
-      nextAdvert = now + 32000 + uint32_t(random(16001));
+      nextAdvert = now + localRecord.timing.delayMs(
+                             random(2 * localRecord.timing.spreadMs() + 1));
     }
   }
   // Radio work and ACK deadlines continue while the OLED sleeps.

@@ -45,8 +45,8 @@ subprocess.run(
 subprocess.run([str(exe)], cwd=out, check=True)
 
 
-samples = "home node chat mixed compose heat frog long".split()
-gallery = Image.new("RGB", (276, 296), "#464948")
+samples = "home node chat mixed compose heat frog long routing conflict schedule traffic".split()
+gallery = Image.new("RGB", (276, 444), "#464948")
 for i, name in enumerate(samples):
     pixels = (out / (name + ".raw")).read_bytes()
     assert len(pixels) == 1024 and any(pixels)
@@ -56,4 +56,4 @@ for i, name in enumerate(samples):
         for x in range(128):
             on = pixels[x + 128 * (y // 8)] & (1 << (y % 8))
             gallery.putpixel((x0 + x, y0 + y), (238, 255, 250) if on else (10, 13, 15))
-gallery.resize((1104, 1184), Image.Resampling.NEAREST).save(out / "gallery.png")
+gallery.resize((1104, 1776), Image.Resampling.NEAREST).save(out / "gallery.png")

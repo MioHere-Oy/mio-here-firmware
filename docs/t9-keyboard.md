@@ -58,7 +58,7 @@ advertisement. After disconnection, enable keyboard discovery explicitly.
 The phone has its own discovery control and local ignore list.
 
 Recent on the selected Tag counts distinct matching interest advertisements
-heard over the last 120 seconds, excluding this node and locally ignored
+heard over the configured observation window (120 seconds by default), excluding this node and locally ignored
 nodes. Up to 64 recent snapshots are kept in RAM, including withdrawals.
 This is a bounded local observation count, not a channel population limit or
 a guarantee that a node is reachable. The direct-message key list and
@@ -87,7 +87,7 @@ are available. A matched introduction is a routing hint, not proof that the
 channel message was individually signed. Saved contacts are independent.
 The heard list uses OK for private composition, right for public key,
 DEL for local ignore/unignore. Private delivery means a matching radio ACK.
-Routing changes are staged with left/right, saved by OK and checked by readback.
+Routing changes are staged with left/right, reviewed and saved with OK, then checked by readback.
 Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw
 signer is not an institution endorsement. Removing one requires confirmation.
 Local feed keys, ignored IDs and sharing choices use a separate internal FS file.
@@ -292,7 +292,7 @@ pagination and drawing.
 After a keyboard build, run python tests/handheld/render.py with clang,
 clang++ and Pillow available. It links the actual U8g2 raster routines
 and 6x10 font from PlatformIO, checks static translation widths and bubble
-alignment and writes eight example frames to .build/panel-render/gallery.png.
+alignment and writes twelve example frames to .build/panel-render/gallery.png.
 These are host-rendered sample states. They cannot validate the physical
 screen, controller, I2C cable, panel orientation or keypad wiring.
 
@@ -312,6 +312,24 @@ target to exercise the generated master methods against stalled register
 events. The test needs clang++. Acknowledgements cannot establish that
 pixels are visible. Check controller selection, physical keys, FIFO recovery,
 unplugged panel, stuck bus, wake and concurrent radio reception on hardware.
+
+## Advanced settings
+
+The Advanced menu separates shared Routing, local Discovery timing and
+read-only Radio activity. Up/down selects a field. Left/right changes
+the value. Star/hash use larger routing steps. Zero stages the defaults
+for the current section only. OK opens review. Confirm with OK again to
+save or press Back to return without committing. If the live routing
+values changed since opening the editor, saving is refused. OK reloads
+the current values. The routing summary uses RX for receive delay, F for
+flood delay and D for direct delay. These are dimensionless factors.
+
+Local discovery allows intervals of 40, 60, 120 and 300 seconds with
+20 percent jitter. Recent observations cover 2, 5 or 10 minutes. These
+settings are not copied to the phone. The v6 options record migrates
+v1 through v5 to 40 seconds and two minutes. Radio activity shows sent
+and received flood/direct counts, airtime and remaining transmit budget
+in milliseconds, and uptime in seconds. Air parameters cannot be edited.
 
 ## Radio details
 
