@@ -96,6 +96,7 @@ public:
   }
 };
 struct Message {
+  uint8_t hops = 0;
   bool privateChat = false;
   uint8_t peer[32]{};
   uint32_t serial = 0;
@@ -129,6 +130,7 @@ public:
   Message &push() {
     auto &entry = entries[next];
     entry = Message{};
+    entry.hops = 255; // Keep unused messages zero-initialized in BSS.
     entry.serial = ++sequence;
     next = (next + 1) % N;
     if (size < N)

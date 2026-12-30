@@ -1,5 +1,6 @@
 #include "Alerts.h"
 #include "Feeds.h"
+#include "HeardNodes.h"
 #include "Heatmap.h"
 #include "Preferences.h"
 #include "TagHistory.h"
@@ -259,6 +260,38 @@ int main() {
     view.reset();
     assert(view.refresh(box, "trail") && view.position == 3);
     assert(dm.unread);
+  }
+  {
+    HeardNodes<32> nodes;
+    uint8_t id[8]{}, key[32]{};
+    for (unsigned i = 0; i < 32; i++) {
+      id[7] = key[31] = i;
+      auto &node = nodes.hear(key, id);
+      node.avatar = 42;
+      node.tag[0] = 'a';
+      node.visits.tags[0][0] = 'b';
+    }
+    assert(nodes.count == 32 && nodes.lookup(id));
+    id[7] = key[31] = 0;
+    assert(nodes.hear(key, id).avatar == 42);
+    id[7] = key[31] = 32;
+    auto &fresh = nodes.hear(key, id, 1);
+    assert(nodes.count == 32 && fresh.avatar == 0 && !fresh.tag[0] &&
+           !fresh.visits.tags[0][0] && fresh.hops == 255);
+    id[7] = 2;
+    assert(!nodes.lookup(id));
+    id[7] = 1;
+    assert(nodes.lookup(id));
+    for (unsigned i = 33; i < 200; i++) {
+      id[7] = key[31] = i;
+      nodes.hear(key, id, 1);
+    }
+    assert(nodes[1].key[31] == 1 && nodes.lookup(id));
+    key[31] = 201;
+    nodes.hear(key, id, 1);
+    assert(!nodes.lookup(id));
+    id[7] = 1;
+    assert(nodes.lookup(id));
   }
   Inbox<2> history;
   unsigned position = 0, offset = 0;

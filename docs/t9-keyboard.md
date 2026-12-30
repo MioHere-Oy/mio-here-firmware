@@ -41,7 +41,14 @@ messages. The viewer displays the phone-synchronized UTC receipt time,
 keeps the selected message stable as new items arrive, and resets the
 page offset when the selected entry is evicted. The most recent 64
 authenticated Tag packet IDs are checked for duplicate delivery. No phone replay is implied.
-The 32-entry heard list uses OK for private composition, right for public key,
+The 32-entry heard list replaces the least recently heard unselected node
+when full. This is a local cache, not a limit on the channel population.
+Star on a received channel message opens the sender with that message's Tag
+and observed relay count when known. Back restores the same retained item.
+Without a unique cached key for the eight-byte ID, only local ignore actions
+are available. A matched introduction is a routing hint, not proof that the
+channel message was individually signed. Saved contacts are independent.
+The heard list uses OK for private composition, right for public key,
 DEL for local ignore/unignore. Private delivery means a matching radio ACK.
 Routing changes are staged with left/right, saved by OK and checked by readback.
 Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw

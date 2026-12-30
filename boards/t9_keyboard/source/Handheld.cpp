@@ -1,3 +1,4 @@
+#include "HeardNodes.h"
 #include "Heatmap.h"
 #include "KeyboardHooks.h"
 #include "LocalStore.h"
@@ -68,6 +69,7 @@ enum class Page {
   Chats,
   Thread,
   Nodes,
+  Sender,
   ContactsList,
   EditLabel,
   RemoveContact,
@@ -85,16 +87,25 @@ ScreenTimer screenTimer;
 char active[17]{}, status[rowBytes]{};
 AvatarPicker picker;
 Page composePage = Page::Channel;
-struct Peer {
-  uint16_t avatar = 0;
-  Visits visits;
-  uint8_t key[32], id[8], hops;
-  char tag[17];
-};
 Page peerOrigin = Page::Nodes;
 unsigned peerChoice;
-Peer peers[32]{}, recipient{};
-unsigned peerCount;
+HeardNodes<32> peers;
+Peer recipient{};
+Page senderOrigin = Page::Inbox;
+uint32_t senderSerial;
+unsigned senderOffset;
+bool senderKnown = false;
+unsigned pinnedPeer() {
+  if (page == Page::Nodes)
+    return choice;
+  if (peerOrigin == Page::Nodes &&
+      (page == Page::PublicKey || page == Page::Direct ||
+       page == Page::EditLabel || page == Page::Reason ||
+       page == Page::CustomReason ||
+       (page == Page::Emoji && composePage == Page::Direct)))
+    return peerChoice;
+  return 32;
+}
 
 #include "RadioActions.inc"
 void show(const char *msg) {
@@ -252,6 +263,19 @@ void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::Sender) {
+      for (unsigned i = 0; i < inbox.size; i++) {
+        if (inbox.newest(i).serial != senderSerial)
+          continue;
+        page = senderOrigin;
+        index = i;
+        pageOffset = senderOffset;
+        return;
+      }
+      go(senderOrigin == Page::TagReader ? Page::Tags : Page::Home);
+      show("Message expired");
+      return;
+    }
     if (page == Page::TagReader) {
       go(Page::Tags);
       char names[MAX_GROUP_CHANNELS][17];
@@ -282,7 +306,8 @@ void key(Key k, uint32_t now) {
       return;
     }
     if (page == Page::Reason) {
-      go(Page::Nodes);
+      go(peerOrigin);
+      choice = peerChoice;
       return;
     }
     if (page == Page::Unignore) {
@@ -598,6 +623,19 @@ void key(Key k, uint32_t now) {
     if (k == Key::Up || k == Key::Down)
       pageOffset = 0;
     const auto &m = inbox.newest(index);
+    if (k == Key::Star && !m.privateChat && m.state == Message::Received) {
+      senderOrigin = page;
+      senderSerial = m.serial;
+      senderOffset = pageOffset;
+      auto match = peers.lookup(m.node);
+      senderKnown = match != nullptr;
+      recipient = match ? *match : Peer{};
+      recipient.hops = m.hops;
+      memcpy(recipient.id, m.node, 8);
+      strcpy(recipient.tag, m.tag);
+      go(Page::Sender);
+      return;
+    }
     MessageLayout layout(m.body);
     unsigned pages = layout.mixed ? layout.pages : (glyphs(m.body) + 59) / 60;
     if (k == Key::Right && pageOffset + 1 < pages)
@@ -651,18 +689,24 @@ void key(Key k, uint32_t now) {
     choice = peerOrigin == Page::ContactsList && peerChoice >= book.count
                  ? 0
                  : peerChoice;
-  } else if ((page == Page::Nodes && peerCount) ||
+  } else if (page == Page::Sender || (page == Page::Nodes && peers.count) ||
              (page == Page::ContactsList && localRecord.contacts.count)) {
     const bool saved = page == Page::ContactsList;
     auto &book = localRecord.contacts;
-    move(choice, saved ? book.count : peerCount, k);
+    if (page == Page::Sender) {
+      if (!senderKnown && k != Key::Del) {
+        show("Key not heard");
+        return;
+      }
+    } else
+      move(choice, saved ? book.count : peers.count, k);
     peerOrigin = page;
     peerChoice = choice;
     if (saved) {
       recipient = Peer{};
       memcpy(recipient.key, book.entries[choice].key, 32);
       digest(recipient.key, recipient.id);
-    } else
+    } else if (page == Page::Nodes)
       recipient = peers[choice];
     if (k == Key::Left) {
       const char *old = book.name(recipient.key);
@@ -980,8 +1024,12 @@ void render() {
         auto name = localRecord.contacts.name(m.peer);
         v.line(1, "%s %02X%02X %s", m.state == Message::Received ? "<" : ">",
                m.node[0], m.node[1], name ? name : "DM");
-      } else
+      } else {
         v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
+        if (m.state == Message::Received && tag)
+          v.line(0, "*%s %u/%u UTC", tr("Node"), history.cursor + 1,
+                 history.length);
+      }
       for (unsigned i = 0; i < 3; ++i)
         slice(v.rows[i + 2], m.body, pageOffset * 60 + i * 20, 20);
       const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
@@ -990,10 +1038,26 @@ void render() {
       unsigned minute = m.timestamp / 60;
       v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
     }
-  } else if (page == Page::Nodes) {
-    v.line(0, "%s %u", tr("Heard nodes"), peerCount);
-    if (peerCount) {
-      const auto &peer = peers[choice];
+  } else if (page == Page::Nodes || page == Page::Sender) {
+    bool detail = page == Page::Sender;
+    if (detail)
+      v.line(0, "%s", tr("Sender"));
+    else
+      v.line(0, "%s %u", tr("Heard nodes"), peers.count);
+    if (detail || peers.count) {
+      const auto &peer = detail ? recipient : peers[choice];
+      if (detail && !senderKnown) {
+        for (int i = 0; i < 8; i++)
+          snprintf(v.rows[1] + 2 * i, 3, "%02X", peer.id[i]);
+        v.line(2, "#%s", peer.tag);
+        v.line(3, "%s", tr("Key not heard"));
+        if (peer.hops != 255)
+          v.line(4, "%s %u", tr("Hops"), peer.hops & 63);
+        v.line(5, "DEL %s",
+               prefs.ignores(peer.id) ? tr("Unignore") : tr("Ignore"));
+        panel.paint(v.rows, v.focus, 0);
+        return;
+      }
       if (auto label = localRecord.contacts.name(peer.key))
         v.line(0, "%s", label);
       v.line(1, "%s %02X%02X..%02X%02X", tr("Node"), peer.id[0], peer.id[1],
@@ -1032,7 +1096,9 @@ void render() {
     }
   }
   unsigned avatar = 0;
-  if (page == Page::Nodes && peerCount)
+  if (page == Page::Sender)
+    avatar = recipient.avatar;
+  if (page == Page::Nodes && peers.count)
     avatar = peers[choice].avatar;
   if (page == Page::Device)
     avatar = localRecord.avatarId();
@@ -1088,23 +1154,14 @@ void direct(const uint8_t *key, const char *text) {
   digest(key, id);
   if (prefs.ignores(id))
     return;
-  unsigned i = 0;
-  while (i < peerCount && memcmp(peers[i].key, key, 32))
-    ++i;
-  if (i == peerCount && peerCount < 32) {
-    auto &peer = peers[peerCount++];
-    memcpy(peer.key, key, 32);
-    memcpy(peer.id, id, 8);
-    peer.hops = 255;
-    peer.tag[0] = 0;
-  }
+  auto &peer = peers.hear(key, id, pinnedPeer());
   auto &m = inbox.incoming(rtc_clock.getCurrentTime(),
                            page == Page::Inbox || (page == Page::Direct &&
                                                    peerOrigin == Page::Inbox),
                            index, pageOffset);
   memcpy(m.node, id, 8);
   notifyLocal(localRecord.alerts.direct);
-  inbox.bindDirect(m, key, i < peerCount ? peers[i].tag : nullptr);
+  inbox.bindDirect(m, key, peer.tag);
   snprintf(m.body, sizeof(m.body), "%s", text);
   dirty = true;
 }
@@ -1139,17 +1196,9 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     return;
   if (data[3] == 6 && size >= 53 && data[50] && data[51] <= 16 &&
       size >= 52u + data[51]) {
-    unsigned i = 0;
-    while (i < peerCount && memcmp(peers[i].key, data + 16, 32))
-      ++i;
-    if (i == 32)
+    if (prefs.ignores(data + 4))
       return;
-    const bool first = i == peerCount;
-    if (first)
-      ++peerCount;
-    auto &peer = peers[i];
-    memcpy(peer.key, data + 16, 32);
-    memcpy(peer.id, data + 4, 8);
+    auto &peer = peers.hear(data + 16, data + 4, pinnedPeer());
     peer.avatar = uint16_t(data[48]) | (uint16_t(data[49]) << 8);
     peer.hops = hops;
     memcpy(peer.tag, data + 52, data[51]);
@@ -1179,6 +1228,7 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
                            page == Page::Inbox || (page == Page::Direct &&
                                                    peerOrigin == Page::Inbox),
                            index, pageOffset);
+  m.hops = hops;
   notifyLocal(localRecord.alerts.mask(tag) & Alerts::Message);
   memcpy(m.node, data + 4, 8);
   strcpy(m.tag, tag);

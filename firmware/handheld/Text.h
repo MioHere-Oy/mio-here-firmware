@@ -138,6 +138,8 @@ constexpr Translation labels[] = {
     {"OK Confirm  DEL Erase", "OK Hyväksy DEL Poista"},
     {"Language saved", "Kieli tallennettu"},
     {"Mode", "Tila"},
+    {"Sender", "Lähettäjä"},
+    {"Key not heard", "Avain puuttuu"},
     {"Node", "Solmu"},
     {"Hops", "Hyppyjä"},
     {"Key", "Avain"},
