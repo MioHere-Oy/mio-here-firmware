@@ -359,7 +359,8 @@ void key(Key k, uint32_t now) {
       show("Message expired");
       return;
     }
-    if (page == Page::TagReader) {
+    if (page == Page::TagReader || page == Page::Remove ||
+        page == Page::TagAlerts || page == Page::Heat) {
       go(Page::Tags);
       char names[MAX_GROUP_CHANNELS][17];
       auto n = tags(names);
@@ -397,10 +398,7 @@ void key(Key k, uint32_t now) {
       page = Page::Ignored;
       return;
     }
-    if (page == Page::TagAlerts) {
-      go(Page::Tags);
-      return;
-    }
+
     if (page == Page::Subscribe) {
       page = Page::Directory;
       return;
@@ -433,7 +431,7 @@ void key(Key k, uint32_t now) {
     }
     if (page == Page::Add)
       editor.clear();
-    go(page == Page::Heat || page == Page::Add ? Page::Tags : Page::Home);
+    go(page == Page::Add ? Page::Tags : Page::Home);
     return;
   }
   if (page == Page::Home) {

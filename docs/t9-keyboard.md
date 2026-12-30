@@ -296,6 +296,23 @@ alignment and writes twelve example frames to .build/panel-render/gallery.png.
 These are host-rendered sample states. They cannot validate the physical
 screen, controller, I2C cable, panel orientation or keypad wiring.
 
+## Controller workflow test
+
+Run python tests/handheld/controller.py after a keyboard PlatformIO build.
+It compiles unmodified copies of the production controller, radio actions,
+settings adapter, input and avatar library with the V2 codec. The only files
+on the host test include path are temporary stand-ins for hardware and
+external services. The test drives tick through key events, checks all Home
+entries, decodes sent frames and injects independently encoded peer events.
+It checks that an incoming message cannot redirect a reply or report, that
+a phone slot change cannot redirect deletion, and that Back returns from
+alerts, heat and a cancelled removal to the same Tag by name.
+
+Hardware inputs, OLED, time source, authorization state, native private
+transport, USB, BLE and physical storage are simulated in this test. Use
+the separate storage, rendering, grant and dispatch tests for those code
+paths and verify on the actual board before release.
+
 ## Panel fault handling
 
 Keyboard builds alone compile a private copy of the pinned nRF52 Wire
