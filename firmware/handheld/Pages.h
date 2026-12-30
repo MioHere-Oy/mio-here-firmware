@@ -28,6 +28,7 @@ enum class Page : uint8_t {
   Remove,
   Add,
   TagReader,
+  ChannelNodes,
   Channel,
   Inbox,
   Chats,

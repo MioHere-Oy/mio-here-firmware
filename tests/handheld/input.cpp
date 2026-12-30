@@ -7,6 +7,7 @@
 #include "PanelGate.h"
 #include "Preferences.h"
 #include "TagHistory.h"
+#include "TagNodes.h"
 #include "Threads.h"
 #include "Ui.h"
 #include <assert.h>
@@ -466,6 +467,34 @@ int main() {
     assert(visible.size == 3);
     visible.incoming(6, true, pos, off);
     assert(pos == 2 && off == 0 && visible.newest(pos).node[0] == 9);
+  }
+  {
+    TagNodes<3> filtered;
+    HeardNodes<3> records;
+    Preferences options;
+    Alerts events;
+    uint8_t a[32] = {10}, b[32] = {11}, c[32] = {12}, d[32] = {13};
+    uint8_t idA[8] = {1}, idB[8] = {2}, idC[8] = {3}, idD[8] = {4};
+    const uint8_t trail[] = {1, 5, 't', 'r', 'a', 'i', 'l'};
+    const uint8_t both[] = {2, 3, 's', 'k', 'i', 5, 't', 'r', 'a', 'i', 'l'};
+    records.hear(a, idA).visits.observe(trail, sizeof(trail), events);
+    records.hear(b, idB).visits.observe(both, sizeof(both), events);
+    records.hear(c, idC);
+    assert(filtered.refresh(records, options, "ski") && filtered.count == 1 &&
+           filtered.slot == 1);
+    assert(filtered.refresh(records, options, "trail") && filtered.count == 2 &&
+           filtered.slot == 1);
+    records.hear(d, idD, filtered.slot)
+        .visits.observe(both, sizeof(both), events);
+    assert(filtered.refresh(records, options, "ski") && filtered.count == 2 &&
+           filtered.slot == 1);
+    assert(filtered.refresh(records, options, "ski", Key::Down) &&
+           filtered.slot == 0);
+    options.toggleIgnore(idD);
+    assert(!filtered.refresh(records, options, "ski", Key::Ok));
+    assert(filtered.refresh(records, options, "ski") && filtered.slot == 1 &&
+           filtered.count == 1);
+    assert(!filtered.refresh(records, options, "unrelated") && !filtered.count);
   }
   Inbox<2> history;
   unsigned position = 0, offset = 0;

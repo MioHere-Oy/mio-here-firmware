@@ -73,6 +73,14 @@ struct Reasons {
 struct Visits {
   char tags[4][17]{};
   uint8_t next = 0;
+  bool contains(const char *tag) const {
+    if (!tag || !*tag)
+      return false;
+    for (const auto &name : tags)
+      if (!strcmp(name, tag))
+        return true;
+    return false;
+  }
   bool observe(const uint8_t *bytes, size_t size, const Alerts &alerts) {
     if (!size || !bytes[0] || bytes[0] > 4)
       return false;
@@ -88,11 +96,7 @@ struct Visits {
       char tag[17]{};
       memcpy(tag, bytes + offset, n);
       offset += n;
-      bool known = false;
-      for (const auto &previous : staged.tags)
-        if (!strcmp(previous, tag))
-          known = true;
-      if (known)
+      if (staged.contains(tag))
         continue;
       memcpy(staged.tags[staged.next], tag, sizeof(tag));
       staged.next = (staged.next + 1) % 4;

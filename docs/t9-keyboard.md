@@ -478,6 +478,22 @@ never enter this view, even when their discovery context matches the Tag.
 Selection follows a message serial, not its ring index. Eviction returns
 the reader to the Tag list. The same 24 RAM slots serve all readers.
 
+## Nodes on a Tag
+
+Press hash in the Tag reader, including an empty channel, or on a channel
+item in All messages. Star still opens the sender of one received message.
+The channel view lists only locally heard introductions carrying that Tag
+and a public key. It omits ignored nodes. This is a local discovery history,
+not a participant roster or an online indicator. The separate Recent
+counter measures short-lived interest advertisements and can differ.
+
+Up/down selects a node. Right shows its full public key, Left edits its
+local contact label, OK starts a private message and DEL opens the ignore
+flow. The Tag you opened supplies the initial private chat context even
+when the node advertised several interests. A full public key pins the
+selection during updates. Back restores the retained message and page.
+If that message has rolled out of the inbox, the radio reports its expiry.
+
 ## Standalone direct reception
 
 Only the keyboard build compiles KeyboardBase.cpp instead of BaseChatMesh.cpp.

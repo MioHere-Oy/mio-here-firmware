@@ -18,6 +18,7 @@
 #include "ReportSelection.h"
 #include "T9Catalog.h"
 #include "TagHistory.h"
+#include "TagNodes.h"
 #include "Threads.h"
 #include "Ui.h"
 #include "target.h"
@@ -81,6 +82,10 @@ Page composePage = Page::Channel;
 Page peerOrigin = Page::Nodes;
 unsigned peerChoice;
 HeardNodes<32> peers;
+TagNodes<32> channelNodes;
+Page channelOrigin = Page::TagReader;
+unsigned channelOffset = 0;
+uint32_t channelSerial = 0;
 Peer recipient{};
 Page senderOrigin = Page::Inbox;
 uint32_t senderSerial, reportEpoch;
@@ -93,6 +98,13 @@ bool canTransfer() {
 unsigned senderOffset;
 bool senderKnown = false;
 unsigned pinnedPeer() {
+  if (page == Page::ChannelNodes ||
+      (peerOrigin == Page::ChannelNodes &&
+       (page == Page::PublicKey || page == Page::Direct ||
+        page == Page::EditLabel || page == Page::Reason ||
+        page == Page::CustomReason ||
+        (page == Page::Emoji && composePage == Page::Direct))))
+    return channelNodes.slot;
   if (page == Page::Nodes)
     return choice;
   if (peerOrigin == Page::Nodes &&
@@ -293,6 +305,15 @@ bool mayLocate() {
   snprintf(name, sizeof(name), "#miohere-tag-%s", active);
   return findChannel(name, false) >= 0;
 }
+void browseChannelNodes(const char *tag, uint32_t serial) {
+  if (tag != active)
+    strcpy(active, tag);
+  channelOffset = pageOffset;
+  channelSerial = serial;
+  channelOrigin = page;
+  channelNodes.reset();
+  go(Page::ChannelNodes);
+}
 void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
@@ -322,6 +343,20 @@ void key(Key k, uint32_t now) {
     if (page == Page::ReportWait || page == Page::ReportConsent) {
       handoff.cancel();
       go(Page::Sender);
+      return;
+    }
+    if (page == Page::ChannelNodes) {
+      go(channelOrigin);
+      pageOffset = channelOffset;
+      if (channelOrigin == Page::Inbox) {
+        for (unsigned i = 0; i < inbox.size; ++i)
+          if (inbox.newest(i).serial == channelSerial) {
+            index = i;
+            return;
+          }
+        go(Page::Home);
+        show("Message expired");
+      }
       return;
     }
     if (page == Page::Sender) {
@@ -890,6 +925,10 @@ void key(Key k, uint32_t now) {
         return;
       }
       index = history.position;
+      if (k == Key::Hash) {
+        browseChannelNodes(active, 0);
+        return;
+      }
       if (!history.length) {
         if (k == Key::Ok)
           go(Page::Channel);
@@ -908,6 +947,10 @@ void key(Key k, uint32_t now) {
     if (k == Key::Up || k == Key::Down)
       pageOffset = 0;
     const auto &m = inbox.newest(index);
+    if (k == Key::Hash && page == Page::Inbox && !m.privateChat) {
+      browseChannelNodes(m.tag, m.serial);
+      return;
+    }
     if (k == Key::Star && !m.privateChat && m.state == Message::Received) {
       senderOrigin = page;
       senderSerial = m.serial;
@@ -986,7 +1029,8 @@ void key(Key k, uint32_t now) {
       return;
     }
     go(Page::ReportWait);
-  } else if (page == Page::Sender || (page == Page::Nodes && peers.count) ||
+  } else if (page == Page::Sender || page == Page::ChannelNodes ||
+             (page == Page::Nodes && peers.count) ||
              (page == Page::ContactsList && localRecord.contacts.count)) {
     const bool saved = page == Page::ContactsList;
     auto &book = localRecord.contacts;
@@ -999,6 +1043,10 @@ void key(Key k, uint32_t now) {
         show("Key not heard");
         return;
       }
+    } else if (page == Page::ChannelNodes) {
+      if (!channelNodes.refresh(peers, prefs, active, k))
+        return;
+      choice = channelNodes.slot;
     } else
       move(choice, saved ? book.count : peers.count, k);
     peerOrigin = page;
@@ -1007,6 +1055,9 @@ void key(Key k, uint32_t now) {
       recipient = Peer{};
       memcpy(recipient.key, book.entries[choice].key, 32);
       digest(recipient.key, recipient.id);
+    } else if (page == Page::ChannelNodes) {
+      recipient = peers[channelNodes.slot];
+      strcpy(recipient.tag, active);
     } else if (page == Page::Nodes)
       recipient = peers[choice];
     if (k == Key::Left) {
@@ -1462,6 +1513,7 @@ void render() {
       if (!history.length) {
         v.line(0, "#%s", active);
         v.line(2, "%s", tr("No messages"));
+        v.line(3, "%s", tr("# Nodes"));
         v.line(5, "%s", tr("OK Write  Back Tags"));
         panel.paint(v.rows, v.focus, 0);
         return;
@@ -1493,9 +1545,10 @@ void render() {
                m.node[0], m.node[1], name ? name : "DM");
       } else {
         v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
-        if (m.state == Message::Received && tag)
-          v.line(0, "*%s %u/%u UTC", tr("Node"), history.cursor + 1,
-                 history.length);
+        v.line(0, "%s %u/%u UTC",
+               tr(m.state == Message::Received ? "*ID #Nodes" : "# Nodes"),
+               tag ? history.cursor + 1 : index + 1,
+               tag ? history.length : inbox.size);
       }
 
       const char *state[] = {tr("Received"), tr("Queued"), tr("Waiting"),
@@ -1507,7 +1560,11 @@ void render() {
       v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
       if (pages > 1) {
         unsigned at = glyphs(v.rows[0]);
-        if (at <= 15)
+        if (!m.privateChat) {
+          v.line(0, "%s <%u/%u> UTC",
+                 tr(m.state == Message::Received ? "*ID #Nodes" : "# Nodes"),
+                 pageOffset + 1, pages);
+        } else if (at <= 15)
           snprintf(v.rows[0] + strlen(v.rows[0]), rowBytes - strlen(v.rows[0]),
                    " %u/%u", pageOffset + 1, pages);
         else
@@ -1528,6 +1585,25 @@ void render() {
     v.line(3, "%s", tr(waiting ? "App > Device" : "Text, node and time"));
     v.line(4, "%s", tr(waiting ? "Read within 60 s" : "To paired phone only"));
     v.line(5, "%s", tr(waiting ? "Back Cancel" : "OK Allow  Back Cancel"));
+  } else if (page == Page::ChannelNodes) {
+    if (!channelNodes.refresh(peers, prefs, active)) {
+      v.line(0, "#%s", active);
+      v.line(2, "%s", tr("No nodes heard"));
+    } else {
+      const auto &peer = peers[channelNodes.slot];
+      const auto *name = localRecord.contacts.name(peer.key);
+      v.line(0, "%s %u/%u", tr("Nodes"), channelNodes.position + 1,
+             channelNodes.count);
+      v.line(1, "%02X%02X..%02X%02X", peer.id[0], peer.id[1], peer.id[6],
+             peer.id[7]);
+      v.line(2, "#%s", active);
+      if (name)
+        v.line(3, "%s", name);
+      else if (peer.hops != 255)
+        v.line(3, "%s %u", tr("Hops"), peer.hops & 63);
+      v.line(4, "DEL %s >%s", tr("Ignore"), tr("Key"));
+      v.line(5, "%s", tr("< Label  OK Message"));
+    }
   } else if (page == Page::Nodes || page == Page::Sender) {
     bool detail = page == Page::Sender;
     if (detail)
@@ -1585,6 +1661,8 @@ void render() {
   unsigned avatar = 0;
   if (page == Page::Sender)
     avatar = recipient.avatar;
+  if (page == Page::ChannelNodes && channelNodes.slot < peers.count)
+    avatar = peers[channelNodes.slot].avatar;
   if (page == Page::Nodes && peers.count)
     avatar = peers[choice].avatar;
   if (page == Page::Device && choice == 0)
