@@ -1,3 +1,4 @@
+#include "Heatmap.h"
 #include "KeyboardHooks.h"
 #include "LocalStore.h"
 #include "MioHereBusinessSettings.h"
@@ -21,6 +22,8 @@ Inbox<24> inbox;
 Editor editor;
 Preferences prefs;
 Feeds feeds;
+Heatmap heat;
+constexpr unsigned zooms[] = {1, 5, 10, 20};
 LocalRecord localRecord;
 bool storeReady = false;
 constexpr char feedName[] = "#miohere-announcements";
@@ -30,6 +33,7 @@ constexpr const char *routing[] = {"Max hops", "Path hash bytes",
                                    "Direct delay x1000"};
 enum class Page {
   Home,
+  Heat,
   Feeds,
   FeedDetail,
   ImportKey,
@@ -48,7 +52,9 @@ enum class Page {
 Page page = Page::Home;
 unsigned choice, index, pageOffset;
 uint32_t refreshAt, nextAdvert;
-bool discovery, dirty = true;
+bool discovery, companionConnected, dirty = true;
+char displayedTag[17]{};
+ScreenTimer screenTimer;
 char active[17]{}, status[22]{};
 struct Peer {
   uint8_t key[32], id[8], hops;
@@ -171,7 +177,9 @@ void key(Key k, uint32_t now) {
     }
     if (page == Page::Add || page == Page::Channel || page == Page::Direct)
       editor.clear();
-    go(page == Page::Channel || page == Page::Add ? Page::Tags : Page::Home);
+    go(page == Page::Heat || page == Page::Channel || page == Page::Add
+           ? Page::Tags
+           : Page::Home);
     return;
   }
   if (page == Page::Home) {
@@ -233,7 +241,18 @@ void key(Key k, uint32_t now) {
   } else if (page == Page::Tags) {
     char names[MAX_GROUP_CHANNELS][17];
     auto n = tags(names);
+    // A phone may have removed or reordered rows since the last paint.
+    if (choice && (choice > n || strcmp(displayedTag, names[choice - 1]))) {
+      choice = 0;
+      show("Tags changed. Select");
+      return;
+    }
     move(choice, n + 1, k);
+    if (choice && choice <= n && k == Key::Right) {
+      strcpy(active, names[choice - 1]);
+      go(Page::Heat);
+      return;
+    }
     if (choice && choice <= n && k == Key::Star) {
       const char *tag = names[choice - 1];
       if (!prefs.toggleShare(tag))
@@ -257,9 +276,18 @@ void key(Key k, uint32_t now) {
         go(Page::Channel);
       }
     }
+  } else if (page == Page::Heat) {
+    if (k == Key::Right && choice < 3)
+      ++choice;
+    if (k == Key::Left && choice)
+      --choice;
   } else if (page == Page::Remove && k == Key::Ok) {
     char name[32];
     snprintf(name, sizeof(name), "#miohere-tag-%s", active);
+    if (companionConnected) {
+      show("Disconnect to edit");
+      return;
+    }
     int slot = findChannel(name, false);
     if (slot >= 0 && mesh->setChannel(slot, ChannelDetails{})) {
       store.saveChannels(mesh);
@@ -281,7 +309,7 @@ void key(Key k, uint32_t now) {
     char name[32];
     snprintf(name, sizeof(name), "#miohere-tag-%s", editor.text());
     if (findChannel(discoveryName, true) < 0 || findChannel(name, true) < 0) {
-      show("Channel table full");
+      show(companionConnected ? "Disconnect to add" : "Channel table full");
       return;
     }
     strcpy(active, editor.text());
@@ -322,9 +350,12 @@ void key(Key k, uint32_t now) {
     if (k == Key::Del) {
       if (!prefs.toggleIgnore(peers[choice].id))
         show("Ignore list full");
-      else if (persist())
+      else if (persist()) {
+        if (prefs.ignores(peers[choice].id))
+          heat.forget(peers[choice].id);
         show(prefs.ignores(peers[choice].id) ? "Ignored locally"
                                              : "Ignore removed");
+      }
     }
     if (k == Key::Ok) {
       recipient = peers[choice];
@@ -400,10 +431,23 @@ void render() {
       entries[i + 1] = names[i];
     if (choice > n)
       choice = 0;
+    strcpy(displayedTag, choice ? names[choice - 1] : "");
     v.menu("Tag channels", entries, n + 1, choice);
     if (choice)
-      v.line(5, "%s DEL Stop",
+      v.line(5, "%s >Map DEL",
              prefs.shares(names[choice - 1]) ? "* Unshare" : "* Share");
+  } else if (page == Page::Heat) {
+    uint8_t grid[4][20]{};
+    auto count =
+        heat.project(active, rtc_clock.getCurrentTime(), zooms[choice], grid);
+    v.line(0, "#%s", active);
+    v.line(5, "<%ukm> %u in view", zooms[choice], count);
+    if (count) {
+      panel.density(v.rows, grid);
+      return;
+    }
+    v.line(2, "No recent areas");
+    v.line(3, "Approximate only");
   } else if (page == Page::Remove) {
     v.line(0, "Stop listening?");
     v.line(2, "#%s", active);
@@ -543,6 +587,11 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
   }
   if (prefs.ignores(data + 4))
     return;
+  if (data[3] == 5) {
+    if (heat.observe(data, size, rtc_clock.getCurrentTime()))
+      dirty = true;
+    return;
+  }
   if (data[3] != 2 || size < 18 || data[17] > 120 ||
       size != 18u + data[16] + data[17])
     return;
@@ -558,7 +607,11 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
   memcpy(m.body, data + 18 + data[16], data[17]);
   dirty = true;
 }
-void tick(MyMesh &radio) {
+void tick(MyMesh &radio, bool connected) {
+  if (companionConnected != connected) {
+    companionConnected = connected;
+    dirty = true;
+  }
   if (!mesh) {
     mesh = &radio;
     panel.begin();
@@ -568,7 +621,14 @@ void tick(MyMesh &radio) {
   }
   uint32_t now = millis();
   auto k = panel.poll(now);
-  if (k != Key::None)
+  const auto action = screenTimer.update(now, k);
+  if (action == ScreenTimer::Sleep)
+    panel.sleep(true);
+  if (action == ScreenTimer::Wake) {
+    panel.sleep(false);
+    dirty = true;
+  }
+  if (action == ScreenTimer::Dispatch)
     key(k, now);
   if (discovery && listening() && int32_t(now - nextAdvert) >= 0) {
     char names[MAX_GROUP_CHANNELS][17];
@@ -589,9 +649,11 @@ void tick(MyMesh &radio) {
     }
     nextAdvert = now + 120000;
   }
+  // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
     inbox.expire(now);
-    render();
+    if (!screenTimer.asleep())
+      render();
     dirty = false;
     refreshAt = now + 2000;
   }

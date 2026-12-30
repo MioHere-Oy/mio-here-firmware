@@ -17,7 +17,7 @@ def replace_once(anchor, replacement):
     body = body.replace(anchor, replacement)
 
 
-replace_once('void MyMesh::loop() {', 'void MyMesh::loop() {\n  handheld::tick(*this);')
+replace_once('void MyMesh::loop() {', 'void MyMesh::loop() {\n  handheld::tick(*this, _serial && _serial->isConnected());')
 replace_once('if(!miohere_companion_accepting() || data_type!=0xffff',
              'if((!miohere_companion_accepting() && !handheld::listening()) || data_type!=0xffff')
 anchor = '  uint8_t channel_idx = private_payload ? private_slot : findChannelIdx(channel);'

@@ -13,7 +13,16 @@ The OTA candidate is local only. Existing public catalogs do not offer this buil
 
 Up/down select, OK opens or submits, Back returns, DEL deletes a character.
 On the Tag list, star toggles inclusion in discovery, DEL requests confirmation
-before removing the shared radio slot. A maximum of four names can be selected.
+before removing the shared radio slot. While a phone session is connected,
+the phone owns slot allocation and deletion. Existing local conversations remain
+usable. Keyboard actions check the displayed Tag before acting on a selected row.
+Right on a Tag opens a relative density view of received coarse areas. Left/right
+change the display scale (1, 5, 10 or 20 km per cell). The view centres on the
+most recently received matching area and uses a dithered intensity scale. It
+contains no street basemap. At most 64 latest observations are kept in memory
+for 15 minutes, including withdrawals to prevent stale reappearance.
+The screen sleeps after 60 seconds of inactivity. The wake press is consumed
+without triggering the selected action, while radio processing continues. A maximum of four names can be selected.
 Discovery starts off after boot. The handset shares only selected names still
 present on the radio, in encrypted introductions and interest frames.
 The phone has its own discovery control and local ignore list.
@@ -44,11 +53,10 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-Standalone GPS time, map and heatmap controls, full issuer grants, avatar editing,
+Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants, avatar editing,
 UI localization, per-channel notifications and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
-the companion path. Shared channel edits on the handset currently require the
-phone to reconnect to refresh its slot cache. Do not deploy before coexistence,
+the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
 ## Verification

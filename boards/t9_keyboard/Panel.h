@@ -86,6 +86,40 @@ public:
       writeReg(2, 1);
     return event < 0 ? Key::None : matrixKey(event);
   }
+  void sleep(bool enabled) {
+    if (screen)
+      oled.setPowerSave(enabled ? 1 : 0);
+  }
+  void density(const char rows[6][22], const uint8_t (&grid)[4][20]) {
+    if (!screen)
+      return;
+    oled.clearBuffer();
+    oled.drawStr(1, 9, rows[0]);
+    oled.drawStr(1, 61, rows[5]);
+    // Ordered dithering on a monochrome panel, with overlapping radial kernels.
+    constexpr uint8_t threshold[4][4] = {
+        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    for (int y = 0; y < 40; ++y)
+      for (int x = 0; x < 120; ++x) {
+        unsigned level = 0;
+        for (int j = max(0, y / 10 - 1); j <= min(3, y / 10 + 1); ++j)
+          for (int i = max(0, x / 6 - 2); i <= min(19, x / 6 + 2); ++i) {
+            if (!grid[j][i])
+              continue;
+            int dx = x - i * 6 - 3, dy = y - j * 10 - 5;
+            int weight = 100 - dx * dx - dy * dy;
+            if (weight > 0)
+              level += weight * grid[j][i];
+          }
+        if (level > threshold[y % 4][x % 4] * 16)
+          oled.drawPixel(x, y + 11);
+      }
+    for (int y = 0; y < 40; ++y)
+      for (int x = 0; x < 4; ++x)
+        if (40 - y > threshold[y % 4][x] * 5 / 2)
+          oled.drawPixel(124 + x, y + 11);
+    oled.sendBuffer();
+  }
   void paint(const char rows[6][22], int focus) {
     if (!screen)
       return;

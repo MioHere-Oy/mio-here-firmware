@@ -1,4 +1,5 @@
 #include "Feeds.h"
+#include "Heatmap.h"
 #include "Preferences.h"
 #include "Ui.h"
 #include <assert.h>
@@ -76,6 +77,36 @@ int main() {
   assert(!feeds.accept(packet, 94, 100, accept));
   feeds.remove(0);
   assert(!feeds.count && !feeds.accept(packet, 94, 100, accept));
+  Heatmap map;
+  uint8_t grid[4][20]{};
+  uint8_t area[29] = {'I', 'H', 1, 5, 1,   0,   0,   0,   0,    0,
+                      0,   0,   1, 0, 0,   0,   1,   0,   0x10, 0x27,
+                      1,   0,   1, 5, 't', 'r', 'a', 'i', 'l'};
+  assert(map.observe(area, sizeof(area), 100));
+  assert(!map.observe(area, sizeof(area), 101));
+  assert(map.project("trail", 101, 1, grid) == 1 && grid[2][10] == 1);
+  assert(!map.project("other", 101, 1, grid));
+  area[4] = 2;
+  assert(map.observe(area, sizeof(area), 102));
+  assert(map.project("trail", 103, 5, grid) == 2 && grid[2][10] == 2);
+  area[12] = 2;
+  area[16] = 0;
+  assert(map.observe(area, 17, 104));
+  area[16] = 1;
+  area[12] = 1;
+  assert(!map.observe(area, sizeof(area), 105));
+  assert(map.project("trail", 105, 1, grid) == 1);
+  assert(!map.project("trail", 1000, 1, grid));
+  area[17] = 4;
+  assert(!map.observe(area, sizeof(area), 1001));
+  ScreenTimer screen;
+  assert(screen.update(59999, Key::None) == ScreenTimer::Idle);
+  assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);
+  assert(screen.update(70000, Key::Ok) == ScreenTimer::Wake);
+  assert(screen.update(71000, Key::Ok) == ScreenTimer::Dispatch);
+  assert(screen.update(0xfffffff0, Key::Del) == ScreenTimer::Dispatch);
+  assert(screen.update(20, Key::None) == ScreenTimer::Idle);
+  assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);
   Inbox<2> box;
   auto &m = box.push();
   m.state = Message::Pending;

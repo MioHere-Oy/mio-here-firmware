@@ -3,7 +3,7 @@
 #include <stdint.h>
 class MyMesh;
 namespace handheld {
-void tick(MyMesh &);
+void tick(MyMesh &, bool companionConnected);
 bool listening();
 void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops);
 void direct(const uint8_t *key, const char *text);

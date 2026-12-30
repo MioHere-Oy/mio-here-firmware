@@ -4,6 +4,28 @@
 #include <stdio.h>
 
 namespace handheld {
+class ScreenTimer {
+  uint32_t lastInput = 0;
+  bool sleeping = false;
+
+public:
+  enum Action { Idle, Sleep, Wake, Dispatch };
+  bool asleep() const { return sleeping; }
+  Action update(uint32_t now, Key key) {
+    if (key != Key::None) {
+      lastInput = now;
+      if (!sleeping)
+        return Dispatch;
+      sleeping = false;
+      return Wake; // never send a draft or confirm deletion on the wake press
+    }
+    if (!sleeping && uint32_t(now - lastInput) >= 60000) {
+      sleeping = true;
+      return Sleep;
+    }
+    return Idle;
+  }
+};
 struct View {
   char rows[6][22]{};
   int focus = -1;

@@ -18,7 +18,7 @@ int findChannel(const char *name, bool create) {
     if (!item.name[0] && empty < 0)
       empty = i;
   }
-  if (!create || empty < 0)
+  if (!create || companionConnected || empty < 0)
     return -1;
   ChannelDetails item{};
   snprintf(item.name, sizeof(item.name), "%s", name);
