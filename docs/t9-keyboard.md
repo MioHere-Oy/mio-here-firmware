@@ -221,6 +221,23 @@ request explicitly and validate its connection generation and frame length.
 Compile tests/handheld/report.cpp and pass an optional output path to write
 the synthetic vector for the App test via --dart-define=T9_REPORT_VECTOR=PATH.
 
+## Panel fault handling
+
+Keyboard builds alone compile a private copy of the pinned nRF52 Wire
+master with a 15 ms deadline per transfer. A timeout resets the controller
+and reports a failed read or write. The panel checks OLED acknowledgements
+during updates and probes the display before acting on a key. After startup,
+wake or rediscovery, actions require a completed redraw and 50 ms without
+held navigation buttons or pending matrix events. If display communication
+fails, the local UI returns to Home, discards its draft and cancels pending
+GPS and report selections. A failed paint does not consume unread flags.
+
+Run python tests/handheld/wire_timeout.py after building the keyboard
+target to exercise the generated master methods against stalled register
+events. The test needs clang++. Acknowledgements cannot establish that
+pixels are visible. Check controller selection, physical keys, FIFO recovery,
+unplugged panel, stuck bus, wake and concurrent radio reception on hardware.
+
 ## Radio details
 
 Use Left/Right or Up/Down to cycle through the summary, authorization and

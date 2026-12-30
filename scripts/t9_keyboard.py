@@ -6,6 +6,7 @@ Import("env")
 if env.subst("$PIOENV") != "miohere_t9_keyboard":
     raise RuntimeError("Keyboard overlay cannot run on other targets")
 root = Path(env.subst("$PROJECT_DIR"))
+runpy.run_path(str(root / "scripts/t9_wire.py"))["install"](env, root)
 src = Path(env.subst("$PROJECT_SRC_DIR")).parent / "examples/companion_radio"
 out = src.parent.parent / "variants/t9_keyboard"
 out.mkdir(parents=True, exist_ok=True)

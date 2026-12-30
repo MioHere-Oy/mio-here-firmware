@@ -3,6 +3,7 @@
 #include "Input.h"
 #include "MapSheet.h"
 #include "MessageLayout.h"
+#include "PanelGate.h"
 #include "Text.h"
 #include <Arduino.h>
 #include <U8g2lib.h>
@@ -18,7 +19,43 @@ class Panel {
   static constexpr uint8_t address = 0x34;
   static constexpr uint8_t pins[] = {28, 4, 30, 31, 26, 9, 21};
   Debounce buttons[7];
-  bool screen = false, keypad = false;
+  bool screen = false, keypad = false, asleep = false;
+  uint8_t oledAddress = 0;
+  PanelGate gate;
+  // U8g2's default callback discards Wire.endTransmission() errors.
+  static bool &failed() {
+    static bool flag = false;
+    return flag;
+  }
+  static uint8_t checkedWrite(u8x8_t *display, uint8_t op, uint8_t n,
+                              void *ptr) {
+    if (failed())
+      return 0;
+    if (op == U8X8_MSG_BYTE_END_TRANSFER)
+      failed() = Wire.endTransmission() != 0;
+    else if (op == U8X8_MSG_BYTE_SEND)
+      failed() = Wire.write(static_cast<uint8_t *>(ptr), n) != n;
+    else
+      return u8x8_byte_arduino_hw_i2c(display, op, n, ptr);
+    return !failed();
+  }
+  void lost() {
+    screen = false;
+    gate.reset();
+  }
+  bool probe(uint8_t addr) {
+    Wire.beginTransmission(addr);
+    Wire.write(uint8_t(0));
+    Wire.write(uint8_t(0xe3)); // command mode, NOP
+    return Wire.endTransmission() == 0;
+  }
+  void present() {
+    oled.sendBuffer();
+    if (failed())
+      lost();
+    else
+      gate.frame(true);
+  }
   uint32_t lastPoll = 0, retry = 0;
   bool writeReg(uint8_t reg, uint8_t value) {
     Wire.beginTransmission(address);
@@ -41,13 +78,20 @@ class Panel {
     if (screen)
       return;
     for (int addr = 0x3c; addr <= 0x3d; ++addr) {
-      Wire.beginTransmission(addr);
-      if (Wire.endTransmission())
+      if (!probe(addr))
         continue;
+      failed() = false;
+      oled.getU8x8()->byte_cb = checkedWrite;
       oled.setI2CAddress(addr << 1);
       oled.setBusClock(400000);
       oled.begin();
       oled.setFont(u8g2_font_6x10_tf);
+      if (asleep)
+        oled.setPowerSave(1);
+      if (failed())
+        continue;
+      oledAddress = addr;
+      gate.reset();
       screen = true;
       break;
     }
@@ -73,26 +117,45 @@ public:
       retry = now;
       detect();
     }
-    for (unsigned i = 0; i < sizeof(pins); ++i)
-      if (buttons[i].pressed(!digitalRead(pins[i]), now))
-        return Key(i + 1);
-    if (!keypad)
+    Key key = Key::None;
+    bool down = false, queued = false;
+    for (unsigned i = 0; i < sizeof(pins); ++i) {
+      bool held = !digitalRead(pins[i]);
+      down |= held;
+      if (buttons[i].pressed(held, now) && key == Key::None)
+        key = Key(i + 1);
+    }
+    if (keypad) {
+      int count = readReg(3);
+      if (count < 0) {
+        keypad = false;
+      } else if (count & 15) {
+        queued = true;
+        int event = readReg(4);
+        if (event < 0 || ((count & 15) == 1 && !writeReg(2, 1)))
+          keypad = false;
+        else if (key == Key::None)
+          key = matrixKey(event);
+      }
+    }
+    if (!screen || (!asleep && !gate.sample(now, down, queued)) ||
+        key == Key::None)
       return Key::None;
-    int count = readReg(3);
-    if (count < 0) {
-      keypad = false;
+    if (!probe(oledAddress)) {
+      lost();
       return Key::None;
     }
-    if (!(count & 15))
-      return Key::None;
-    int event = readReg(4);
-    if ((count & 15) == 1)
-      writeReg(2, 1);
-    return event < 0 ? Key::None : matrixKey(event);
+    return key;
   }
+  bool available() const { return screen; }
   void sleep(bool enabled) {
-    if (screen)
+    asleep = enabled;
+    gate.reset();
+    if (screen) {
       oled.setPowerSave(enabled ? 1 : 0);
+      if (failed())
+        lost();
+    }
   }
   void density(const char rows[6][rowBytes], const uint8_t (&grid)[4][20],
                const MapSheet *sheet = nullptr, int left = 0, int top = 0,
@@ -140,7 +203,7 @@ public:
       for (int x = 0; x < 4; ++x)
         if (40 - y > threshold[y % 4][x] * 5 / 2)
           oled.drawPixel(124 + x, y + 11);
-    oled.sendBuffer();
+    present();
   }
   void mixedText(const char rows[6][rowBytes], const char *text,
                  unsigned cursor, unsigned page, bool editing) {
@@ -162,7 +225,7 @@ public:
     if (editing)
       oled.drawUTF8(1, 51, rows[4]);
     oled.drawUTF8(1, 62, rows[5]);
-    oled.sendBuffer();
+    present();
   }
   void picker(unsigned id, bool fi, const char *status) {
     if (!screen)
@@ -184,7 +247,7 @@ public:
                   *status ? status
                   : fi    ? "*# Ryhmä  OK Valitse"
                           : "*# Group   OK Select");
-    oled.sendBuffer();
+    present();
   }
   void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0) {
     if (!screen)
@@ -204,7 +267,7 @@ public:
       oled.setDrawColor(1);
       oled.drawXBMP(111, 2, 16, 16, avatarPicture(avatar));
     }
-    oled.sendBuffer();
+    present();
   }
 };
 } // namespace handheld

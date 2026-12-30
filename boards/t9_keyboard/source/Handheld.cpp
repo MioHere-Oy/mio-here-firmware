@@ -1037,6 +1037,7 @@ void key(Key k, uint32_t now) {
       show("Routing saved");
   }
 }
+bool *readAfterPaint = nullptr;
 void render() {
   if (page == Page::Avatar || page == Page::Emoji) {
     panel.picker(picker.id, finnish, status);
@@ -1207,7 +1208,7 @@ void render() {
                minutes / 60 % 24, minutes % 60);
         v.line(5, "< %u/%u >  OK %s", pageOffset + 1, layout.pages, tr("Key"));
         if (pageOffset + 1 == layout.pages)
-          item.unread = false;
+          readAfterPaint = &item.unread;
         panel.mixedText(v.rows, item.text, ~0u, pageOffset, false);
         return;
       }
@@ -1215,7 +1216,7 @@ void render() {
         slice(v.rows[i + 1], item.text, i * 18, 18);
       v.line(5, "%u/%u %02u:%02u UTC >%s", bulletin.position + 1, news.size(),
              minutes / 60 % 24, minutes % 60, tr("Key"));
-      item.unread = false;
+      readAfterPaint = &item.unread;
     } else
       v.line(5, tr("> Imported key"));
   } else if (page == Page::Tags) {
@@ -1447,7 +1448,7 @@ void render() {
         slice(v.rows[i + 2], m.body, pageOffset * 60 + i * 20, 20);
       const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
                              tr("Delivered"), tr("No confirmation")};
-      m.unread = false;
+      readAfterPaint = &m.unread;
       unsigned minute = m.timestamp / 60;
       v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
     }
@@ -1728,7 +1729,10 @@ void tick(MyMesh &radio, bool connected) {
     show("Sharing cancelled");
   }
   sheet.expire(now, linkGeneration(), connected);
+  bool beforePoll = panel.available();
   auto k = panel.poll(now);
+  if (beforePoll != panel.available())
+    dirty = true;
   const auto action = screenTimer.update(now, k);
   if (action == ScreenTimer::Sleep) {
     if (page == Page::ReportWait) {
@@ -1765,8 +1769,20 @@ void tick(MyMesh &radio, bool connected) {
   // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
     inbox.expire(now);
-    if (!screenTimer.asleep())
+    if (!screenTimer.asleep() && panel.available()) {
+      readAfterPaint = nullptr;
       render();
+      if (panel.available() && readAfterPaint)
+        *readAfterPaint = false;
+      readAfterPaint = nullptr;
+    }
+    if (!panel.available() && page != Page::Home) {
+      gps.cancel();
+      handoff.cancel();
+      previewShown = false;
+      editor.clear();
+      go(Page::Home);
+    }
     dirty = false;
     refreshAt = now + 2000;
   }

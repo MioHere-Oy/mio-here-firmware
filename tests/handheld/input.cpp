@@ -2,6 +2,7 @@
 #include "Feeds.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
+#include "PanelGate.h"
 #include "Preferences.h"
 #include "TagHistory.h"
 #include "Threads.h"
@@ -207,6 +208,23 @@ int main() {
   assert(!why.rows[1].note[0] && why.valid());
   why.rows[0].kind = 255;
   assert(!why.valid());
+  PanelGate gate;
+  assert(!gate.sample(0, false, false));
+  assert(!gate.sample(900, false, false));
+  gate.frame(true);
+  assert(!gate.sample(1000, true, false));
+  assert(!gate.sample(1100, false, true));
+  assert(!gate.sample(1200, false, false));
+  assert(!gate.sample(1250, false, false));
+  assert(gate.sample(1260, true, false));
+  gate.frame(false);
+  assert(!gate.sample(1300, true, false));
+  gate.frame(true);
+  assert(!gate.sample(0xfffffff0, false, false));
+  assert(!gate.sample(40, false, false));
+  assert(gate.sample(50, false, true));
+  gate.reset();
+  assert(!gate.sample(60, false, true));
   ScreenTimer screen;
   assert(screen.update(59999, Key::None) == ScreenTimer::Idle);
   assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);
