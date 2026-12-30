@@ -140,10 +140,30 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
 GPS does not set the clock. The offline basemap, independent issuer endorsement verification,
-and local reporting/recovery workflows
+and independent recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
+
+## Report a channel message through the phone
+
+On a received Tag message press star, then hash on the sender page. Connect
+the paired phone and confirm with OK on the radio. Within 60 seconds use
+Device > Review a T9 report in a configured MioHere App. Only one message
+body, sender node and receipt time are copied to the phone. No Tag, contact
+label, history or private message is included. Select a reason on the phone
+and review the exact submission. Only the final confirmation submits it.
+The policy check requires a network connection. There is no background upload.
+
+The owner-only operation F0 4D 48 01 0D has no request body. Response status
+1 after this header means unavailable. Status 0 adds eight node bytes, four
+little-endian UTC seconds, a byte length and 1 to 120 UTF-8 bytes. A read
+consumes consent even if BLE delivery fails. Back, sleep, link loss, expired
+authorization, message eviction and timeout invalidate the pending selection.
+The device keeps only a volatile reference into its inbox. The phone must
+request explicitly and validate its connection generation and frame length.
+Compile tests/handheld/report.cpp and pass an optional output path to write
+the synthetic vector for the App test via --dart-define=T9_REPORT_VECTOR=PATH.
 
 ## Radio details
 

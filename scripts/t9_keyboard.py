@@ -22,21 +22,32 @@ def replace_once(anchor, replacement):
 transport = root / ".build/miohere-pairing/miohere_t9_keyboard/SerialBLEInterface.cpp"
 body = transport.read_text(encoding="utf-8")
 replace_once("if (dest[4]==10 || dest[4]==11) return len;",
-             "if (dest[4]==10 || dest[4]==11 || dest[4]==12) return len;")
+             "if (dest[4]==10 || dest[4]==11 || dest[4]==12 || dest[4]==13) return len;")
 anchor = 'static SerialBLEInterface* instance = nullptr;'
 replace_once(anchor, anchor + """
 #include "LinkStatus.h"
+static volatile uint32_t linkEpoch;
+uint32_t handheld::linkGeneration(){return linkEpoch;}
 handheld::Link handheld::readLink() {
   return {miohere_bond_store_ok, miohere_pairing.owner(), miohere_pairing.window(millis()),
           Bluefruit.Advertising.isRunning(), Bluefruit.connected() > 0,
           instance && instance->isConnected()};
 }
 """)
+replace_once("miohere_pairing.disconnect(connection_handle);",
+             "++linkEpoch; miohere_pairing.disconnect(connection_handle);")
 transport.write_text(body, encoding="utf-8")
 
 body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
 anchor = 'void MyMesh::handleCmdFrame(size_t len) {'
 replace_once(anchor, anchor + '''
+  if(len==5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0d",5)){
+    uint8_t reply[139]={0xf0,'M','H',1,13,1};
+    const size_t n=handheld::takeReport(reply+6,sizeof(reply)-6);
+    if(n)reply[5]=0;
+    _serial->writeFrame(reply,n+6);
+    return;
+  }
   if (len>=5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0c",5)) {
     uint8_t reply[6]={0xf0,'M','H',1,12,1};
     if (miohere_issuance_ready()) reply[5]=handheld::importGrant(cmd_frame+5,len-5);

@@ -11,6 +11,7 @@
 #include "Panel.h"
 #include "Preferences.h"
 #include "RadioStatus.h"
+#include "ReportSelection.h"
 #include "TagHistory.h"
 #include "Threads.h"
 #include "Ui.h"
@@ -79,6 +80,8 @@ enum class Page {
   Thread,
   Nodes,
   Sender,
+  ReportConsent,
+  ReportWait,
   ContactsList,
   EditLabel,
   RemoveContact,
@@ -101,7 +104,13 @@ unsigned peerChoice;
 HeardNodes<32> peers;
 Peer recipient{};
 Page senderOrigin = Page::Inbox;
-uint32_t senderSerial;
+uint32_t senderSerial, reportEpoch;
+ReportSelection handoff;
+bool canTransfer() {
+  const Link link = readLink();
+  return companionConnected && link.connected && link.owner && link.storage &&
+         reportEpoch == linkGeneration() && miohere_issuance_ready();
+}
 unsigned senderOffset;
 bool senderKnown = false;
 unsigned pinnedPeer() {
@@ -284,6 +293,11 @@ void key(Key k, uint32_t now) {
     if (page == Page::AreaWait || page == Page::AreaSetup) {
       gps.cancel();
       go(Page::Heat);
+      return;
+    }
+    if (page == Page::ReportWait || page == Page::ReportConsent) {
+      handoff.cancel();
+      go(Page::Sender);
       return;
     }
     if (page == Page::Sender) {
@@ -811,11 +825,28 @@ void key(Key k, uint32_t now) {
     choice = peerOrigin == Page::ContactsList && peerChoice >= book.count
                  ? 0
                  : peerChoice;
+  } else if (page == Page::ReportConsent) {
+    if (k != Key::Ok)
+      return;
+    reportEpoch = linkGeneration();
+    if (!canTransfer()) {
+      show("Connect the App");
+      return;
+    }
+    if (!handoff.allow(inbox, senderSerial, now, true)) {
+      show("Message expired");
+      return;
+    }
+    go(Page::ReportWait);
   } else if (page == Page::Sender || (page == Page::Nodes && peers.count) ||
              (page == Page::ContactsList && localRecord.contacts.count)) {
     const bool saved = page == Page::ContactsList;
     auto &book = localRecord.contacts;
     if (page == Page::Sender) {
+      if (k == Key::Hash) {
+        go(Page::ReportConsent);
+        return;
+      }
       if (!senderKnown && k != Key::Del) {
         show("Key not heard");
         return;
@@ -1240,10 +1271,19 @@ void render() {
       unsigned minute = m.timestamp / 60;
       v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
     }
+  } else if (page == Page::ReportConsent || page == Page::ReportWait) {
+    bool waiting = page == Page::ReportWait;
+    v.line(0, "%s", tr("Report message"));
+    v.line(1, "#%s", recipient.tag);
+    v.line(2, "%s %02X%02X..%02X%02X", tr("Node"), recipient.id[0],
+           recipient.id[1], recipient.id[6], recipient.id[7]);
+    v.line(3, "%s", tr(waiting ? "App > Device" : "Text, node and time"));
+    v.line(4, "%s", tr(waiting ? "Read within 60 s" : "To paired phone only"));
+    v.line(5, "%s", tr(waiting ? "Back Cancel" : "OK Allow  Back Cancel"));
   } else if (page == Page::Nodes || page == Page::Sender) {
     bool detail = page == Page::Sender;
     if (detail)
-      v.line(0, "%s", tr("Sender"));
+      v.line(0, "%s  #%s", tr("Sender"), tr("Report"));
     else
       v.line(0, "%s %u", tr("Heard nodes"), peers.count);
     if (detail || peers.count) {
@@ -1260,8 +1300,9 @@ void render() {
         panel.paint(v.rows, v.focus, 0);
         return;
       }
-      if (auto label = localRecord.contacts.name(peer.key))
-        v.line(0, "%s", label);
+      if (!detail)
+        if (auto label = localRecord.contacts.name(peer.key))
+          v.line(0, "%s", label);
       v.line(1, "%s %02X%02X..%02X%02X", tr("Node"), peer.id[0], peer.id[1],
              peer.id[6], peer.id[7]);
       if (peer.tag[0])
@@ -1346,6 +1387,15 @@ uint8_t importGrant(const uint8_t *p, size_t size) {
   dirty = true;
   return 0;
 }
+size_t takeReport(uint8_t *out, size_t capacity) {
+  if (page != Page::ReportWait)
+    return 0;
+  auto n = handoff.take(inbox, millis(), canTransfer(), out, capacity);
+  handoff.cancel();
+  go(Page::Sender);
+  show(n ? "Review on phone" : "Sharing cancelled");
+  return n;
+}
 bool listening() { return mesh && miohere_issuance_ready(); }
 void ack(uint32_t code) {
   inbox.acknowledge(code);
@@ -1418,7 +1468,8 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     return;
   }
   if (data[3] != 2 || size < 18 || data[17] > 120 ||
-      size != 18u + data[16] + data[17])
+      size != 18u + data[16] + data[17] || !data[17] ||
+      memchr(data + 18 + data[16], 0, data[17]))
     return;
   ChannelDetails ch{};
   if (!mesh->getChannel(slot, ch))
@@ -1474,10 +1525,19 @@ void tick(MyMesh &radio, bool connected) {
       }
     }
   }
+  if (page == Page::ReportWait && !handoff.pending(inbox, now, canTransfer())) {
+    go(Page::Sender);
+    show("Sharing cancelled");
+  }
   auto k = panel.poll(now);
   const auto action = screenTimer.update(now, k);
-  if (action == ScreenTimer::Sleep)
+  if (action == ScreenTimer::Sleep) {
+    if (page == Page::ReportWait) {
+      handoff.cancel();
+      go(Page::Sender);
+    }
     panel.sleep(true);
+  }
   if (action == ScreenTimer::Wake) {
     panel.sleep(false);
     dirty = true;
