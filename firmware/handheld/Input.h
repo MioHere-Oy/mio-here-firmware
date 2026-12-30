@@ -73,6 +73,14 @@ public:
     return mode_ == 0 ? "abc" : mode_ == 1 ? "ABC" : "123";
   }
   void clear() { *this = Editor{}; }
+  bool load(const char *s) {
+    if (strlen(s) >= sizeof(value_))
+      return false;
+    clear();
+    memcpy(value_, s, strlen(s) + 1);
+    length_ = cursor_ = strlen(s);
+    return true;
+  }
   bool insertEmoji(unsigned id);
   bool edit(Key key, uint32_t now, unsigned limit = 120, bool finnish = false);
 };

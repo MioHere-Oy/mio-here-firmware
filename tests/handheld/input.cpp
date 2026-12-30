@@ -7,6 +7,12 @@
 #include <string.h>
 using namespace handheld;
 int main() {
+  Editor label;
+  assert(label.load("Järvi") && label.cursor() == 6);
+  assert(label.edit(Key::Del, 15, 16, true) && !strcmp(label.text(), "Järv"));
+  assert(label.edit(Key::Left, 20, 16, true));
+  assert(label.edit(Key::Left, 30, 16, true));
+  assert(label.edit(Key::Del, 40, 16, true) && !strcmp(label.text(), "Jrv"));
   constexpr Key expected[] = {Key::D1, Key::D2,   Key::D3, Key::D4,
                               Key::D5, Key::D6,   Key::D7, Key::D8,
                               Key::D9, Key::Star, Key::D0, Key::Hash};

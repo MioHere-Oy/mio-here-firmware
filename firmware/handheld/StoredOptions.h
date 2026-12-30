@@ -1,5 +1,6 @@
 #pragma once
 #include "Alerts.h"
+#include "Contacts.h"
 #include "Feeds.h"
 #include "MioHereEmojiCatalog.h"
 #include "Preferences.h"
@@ -23,6 +24,7 @@ struct StoredOptions {
     avatar[1] = uint8_t(id >> 8);
   }
   Grant grants[8]{};
+  Contacts contacts{};
   uint8_t checksum[32]{};
   void hash(uint8_t *out,
             size_t bytes = offsetof(StoredOptions, checksum)) const {
@@ -30,7 +32,7 @@ struct StoredOptions {
                                     bytes, out);
   }
   void encode(const Preferences &options, const Feeds &feeds, bool finnish) {
-    version = finnish ? 0x84 : 4;
+    version = finnish ? 0x85 : 5;
     preferences = options;
     count = feeds.count;
     memset(keys, 0, sizeof(keys));
@@ -44,7 +46,8 @@ struct StoredOptions {
     const bool legacy = size == offsetof(StoredOptions, alerts) + 32;
     const bool v2 = size == offsetof(StoredOptions, avatar) + 32;
     const bool v3 = size == offsetof(StoredOptions, grants) + 32;
-    if (!legacy && !v2 && !v3 && size != sizeof(*this))
+    const bool v4 = size == offsetof(StoredOptions, contacts) + 32;
+    if (!legacy && !v2 && !v3 && !v4 && size != sizeof(*this))
       return false;
     size_t payload = size - 32;
     const auto *stored = reinterpret_cast<const uint8_t *>(this) + payload;
@@ -53,8 +56,13 @@ struct StoredOptions {
     if ((version & 0x7f) != (legacy ? 1
                              : v2   ? 2
                              : v3   ? 3
-                                    : 4) ||
+                             : v4   ? 4
+                                    : 5) ||
         count > 8 || preferences.blockedCount > 32 || memcmp(stored, check, 32))
+      return false;
+    if (legacy || v2 || v3 || v4)
+      contacts = Contacts{};
+    if (!contacts.valid())
       return false;
     if (legacy) {
       static const Alerts defaults{};

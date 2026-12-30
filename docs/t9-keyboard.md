@@ -128,6 +128,17 @@ remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
+## Local contacts
+
+In Heard nodes press Left to save a label, then OK to confirm. Contacts
+stores up to 16 full public keys with one owner label each (16 UTF-8 bytes).
+The list is local and independent of discovery. Choose a saved contact
+and use Right to inspect its public key, Left to rename, DEL then OK to
+remove, or OK to compose a private message. A saved contact does not imply
+reachability. Removing it does not unblock a node or clear message history.
+Settings v5 reads v1 through v4 with an empty contact list. No label is
+copied into the mesh contact name, advertising packet or outgoing text.
+
 ## Verification
 
 Compile each of tests/handheld/input.cpp and tests/handheld/avatars.cpp

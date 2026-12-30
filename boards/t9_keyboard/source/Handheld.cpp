@@ -61,6 +61,9 @@ enum class Page {
   Channel,
   Inbox,
   Nodes,
+  ContactsList,
+  EditLabel,
+  RemoveContact,
   PublicKey,
   Direct,
   Device,
@@ -81,6 +84,8 @@ struct Peer {
   uint8_t key[32], id[8], hops;
   char tag[17];
 };
+Page peerOrigin = Page::Nodes;
+unsigned peerChoice;
 Peer peers[32]{}, recipient{};
 unsigned peerCount;
 
@@ -203,7 +208,8 @@ void send(bool dm) {
 constexpr const char *home[] = {"Tag channels",  "Messages",      "Heard nodes",
                                 "Discovery",     "Radio details", "Routing",
                                 "Signed feeds",  "Language",      "Alerts",
-                                "Ignored nodes", "Avatar"};
+                                "Ignored nodes", "Avatar",        "Contacts"};
+constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
     return constrain(value + step * factor, low, high);
@@ -260,11 +266,14 @@ void key(Key k, uint32_t now) {
       go(Page::Feeds);
       return;
     }
-    if (page == Page::PublicKey) {
-      page = Page::Nodes;
+    if (page == Page::PublicKey || page == Page::EditLabel ||
+        page == Page::RemoveContact || page == Page::Direct) {
+      editor.clear();
+      page = peerOrigin;
+      choice = peerChoice;
       return;
     }
-    if (page == Page::Add || page == Page::Channel || page == Page::Direct)
+    if (page == Page::Add || page == Page::Channel)
       editor.clear();
     go(page == Page::Heat || page == Page::Channel || page == Page::Add
            ? Page::Tags
@@ -272,12 +281,14 @@ void key(Key k, uint32_t now) {
     return;
   }
   if (page == Page::Home) {
-    move(choice, 11, k);
+    move(choice, homeCount, k);
     if (k == Key::Ok) {
-      constexpr Page targets[] = {Page::Tags,    Page::Inbox,  Page::Nodes,
-                                  Page::Home,    Page::Device, Page::Settings,
-                                  Page::Feeds,   Page::Home,   Page::AlertsMenu,
-                                  Page::Ignored, Page::Avatar};
+      constexpr Page targets[] = {
+          Page::Tags,       Page::Inbox,    Page::Nodes,  Page::Home,
+          Page::Device,     Page::Settings, Page::Feeds,  Page::Home,
+          Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList};
+      static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
+                    "Home menu mapping");
       if (choice == 7) {
         finnish = !finnish;
         if (persist())
@@ -516,19 +527,66 @@ void key(Key k, uint32_t now) {
       } else
         for (unsigned i = 0; i < peerCount; i++)
           if (!memcmp(peers[i].id, m.node, 8)) {
+            peerOrigin = Page::Inbox;
+            peerChoice = choice;
             recipient = peers[i];
             go(Page::Direct);
             break;
           }
     }
-  } else if (page == Page::Nodes && peerCount) {
-    move(choice, peerCount, k);
-    if (k == Key::Right) {
+  } else if (page == Page::EditLabel || page == Page::RemoveContact) {
+    auto &book = localRecord.contacts;
+    if (k != Key::Ok) {
+      if (page == Page::EditLabel)
+        editor.edit(k, now, Contacts::limit, finnish);
+      return;
+    }
+    static Contacts original;
+    original = book;
+    if (page == Page::RemoveContact)
+      book.erase(peerChoice);
+    else if (!book.put(recipient.key, editor.text())) {
+      show(Contacts::validLabel(editor.text()) ? "Contacts full"
+                                               : "Enter a label");
+      return;
+    }
+
+    if (!persist()) {
+      book = original;
+      return;
+    }
+    editor.clear();
+    go(peerOrigin);
+    choice = peerOrigin == Page::ContactsList && peerChoice >= book.count
+                 ? 0
+                 : peerChoice;
+  } else if ((page == Page::Nodes && peerCount) ||
+             (page == Page::ContactsList && localRecord.contacts.count)) {
+    const bool saved = page == Page::ContactsList;
+    auto &book = localRecord.contacts;
+    move(choice, saved ? book.count : peerCount, k);
+    peerOrigin = page;
+    peerChoice = choice;
+    if (saved) {
+      recipient = Peer{};
+      memcpy(recipient.key, book.entries[choice].key, 32);
+      digest(recipient.key, recipient.id);
+    } else
       recipient = peers[choice];
+    if (k == Key::Left) {
+      const char *old = book.name(recipient.key);
+      editor.load(old ? old : "");
+      go(Page::EditLabel);
+      return;
+    }
+    if (saved && k == Key::Del) {
+      go(Page::RemoveContact);
+      return;
+    }
+    if (k == Key::Right) {
       go(Page::PublicKey);
     }
     if (k == Key::Del) {
-      recipient = peers[choice];
       if (prefs.ignores(recipient.id)) {
         go(Page::Unignore);
         while (choice < prefs.blockedCount &&
@@ -539,7 +597,6 @@ void key(Key k, uint32_t now) {
       return;
     }
     if (k == Key::Ok) {
-      recipient = peers[choice];
       go(Page::Direct);
     }
   } else if (page == Page::Settings) {
@@ -576,8 +633,8 @@ void render() {
   View v;
   v.finnish = finnish;
   if (page == Page::Home) {
-    const char *items[11];
-    for (unsigned i = 0; i < 11; ++i)
+    const char *items[homeCount];
+    for (unsigned i = 0; i < homeCount; ++i)
       items[i] = tr(home[i]);
     char badge[rowBytes];
     if (inbox.unread()) {
@@ -585,7 +642,7 @@ void render() {
       items[1] = badge;
     }
     items[7] = finnish ? "Kieli: Suomi" : "Language: English";
-    v.menu("MioHere T9", items, 11, choice);
+    v.menu("MioHere T9", items, homeCount, choice);
     v.line(5, "%s  D:%s",
            miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
            discovery ? tr("on") : tr("off"));
@@ -696,17 +753,44 @@ void render() {
     v.line(0, tr("Stop listening?"));
     v.line(2, "#%s", active);
     v.line(5, tr("OK Stop  Back Cancel"));
+  } else if (page == Page::EditLabel) {
+    v.compose(editor, tr("Local label"), Contacts::limit);
+    v.line(5, "%s", tr("OK Save  Back Cancel"));
+  } else if (page == Page::ContactsList || page == Page::RemoveContact) {
+    auto &book = localRecord.contacts;
+    bool remove = page == Page::RemoveContact;
+    if (!book.count)
+      v.line(0, "%s", tr("No contacts"));
+    else {
+      unsigned at = remove ? peerChoice : choice;
+      auto &entry = book.entries[at];
+      uint8_t id[8];
+      digest(entry.key, id);
+      if (remove)
+        v.line(0, "%s", tr("Remove contact?"));
+      else
+        v.line(0, "%s %u/%u", tr("Contacts"), at + 1, book.count);
+      v.line(1, "%s", entry.label);
+      v.line(2, "%02X%02X..%02X%02X", id[0], id[1], id[6], id[7]);
+      if (!remove)
+        v.line(4, "%s", tr("DEL Remove  > Key"));
+      v.line(5, "%s",
+             tr(remove ? "OK Remove  Back No" : "< Label  OK Message"));
+    }
   } else if (page == Page::PublicKey) {
     v.line(0, tr("Node public key"));
     for (int i = 0; i < 32; i++)
       snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", recipient.key[i]);
-    v.line(5, tr("Back Home"));
+    v.line(5, "<");
   } else if (page == Page::Add || page == Page::Channel ||
              page == Page::Direct) {
     v.compose(editor,
-              page == Page::Add      ? tr("New Tag")
-              : page == Page::Direct ? tr("Private message")
-                                     : active,
+              page == Page::Add ? tr("New Tag")
+              : page == Page::Direct
+                  ? (localRecord.contacts.name(recipient.key)
+                         ? localRecord.contacts.name(recipient.key)
+                         : tr("Private message"))
+                  : active,
               page == Page::Add ? 16 : 120);
   } else if (page == Page::Device) {
     uint8_t id[8];
@@ -743,6 +827,8 @@ void render() {
     v.line(0, "%s %u", tr("Heard nodes"), peerCount);
     if (peerCount) {
       const auto &peer = peers[choice];
+      if (auto label = localRecord.contacts.name(peer.key))
+        v.line(0, "%s", label);
       v.line(1, "%s %02X%02X..%02X%02X", tr("Node"), peer.id[0], peer.id[1],
              peer.id[6], peer.id[7]);
       v.line(2, "#%s", peer.tag);
@@ -750,7 +836,7 @@ void render() {
         v.line(3, "%s %u", tr("Hops"), peer.hops & 63);
       v.line(4, "DEL %s >%s",
              prefs.ignores(peer.id) ? tr("Unignore") : tr("Ignore"), tr("Key"));
-      v.line(5, tr("OK Private message"));
+      v.line(5, "%s", tr("< Label  OK Message"));
     }
   } else if (page == Page::Settings) {
     const unsigned values[] = {tuning.floodMaxHops, tuning.pathHashBytes,

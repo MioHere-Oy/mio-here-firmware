@@ -42,6 +42,21 @@ int main() {
   g.identity[4] = 90;
   memcpy(g.label, "School", 7);
   record.encode(prefs, feeds, fi);
+  StoredOptions v4 = record;
+  v4.version = 0x84;
+  v4.hash(reinterpret_cast<uint8_t *>(&v4) + offsetof(StoredOptions, contacts),
+          offsetof(StoredOptions, contacts));
+  assert(v4.decode(offsetof(StoredOptions, contacts) + 32, prefs, feeds, fi));
+  assert(!v4.contacts.count && v4.avatarId() == 1849 && fi &&
+         feeds.sources[0].grant.delegated);
+  uint8_t first[32] = {1}, second[32] = {1};
+  second[31] = 2;
+  auto &book = record.contacts;
+  assert(book.put(first, "Sami") && book.put(second, "Järvi"));
+  assert(book.put(first, "Oulu") && book.count == 2);
+  assert(!book.put(first, " ") && !book.put(first, "12345678901234567"));
+  assert(!strcmp(book.name(first), "Oulu"));
+  record.encode(prefs, feeds, fi);
   StoredOptions copy = record;
   assert(copy.decode(sizeof(copy), prefs, feeds, fi));
   assert(feeds.sources[0].grant.delegated &&
@@ -59,6 +74,24 @@ int main() {
   assert(v2.avatarId() == 0 && fi && !v2.alerts.mask("trail"));
   assert(!copy.alerts.mask("trail") &&
          !strcmp(copy.reasons.rows[0].note, "custom"));
+  assert(copy.contacts.count == 2 &&
+         !strcmp(copy.contacts.name(second), "Järvi"));
+  copy.contacts.erase(0);
+  assert(!copy.contacts.name(first) &&
+         !strcmp(copy.contacts.name(second), "Järvi"));
+  assert(copy.contacts.entries[1].key[0] == 0);
+  for (unsigned i = 1; i < Contacts::capacity; ++i) {
+    first[0] = i + 1;
+    assert(copy.contacts.put(first, "test"));
+  }
+  first[0] = 99;
+  assert(!copy.contacts.put(first, "full") &&
+         copy.contacts.put(second, "updated"));
+  assert(copy.contacts.valid());
+  copy.contacts.entries[1] = copy.contacts.entries[0];
+  copy.encode(prefs, feeds, fi);
+  assert(!copy.decode(sizeof(copy), prefs, feeds, fi));
+  copy = record;
   copy.alerts.direct ^= 1;
   assert(!copy.decode(sizeof(copy), prefs, feeds, fi));
   assert(!record.decode(sizeof(record) - 1, prefs, feeds, fi));
