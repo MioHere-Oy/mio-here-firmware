@@ -195,7 +195,14 @@ void unblock(unsigned at) {
   go(Page::Ignored);
   show("Ignore removed");
 }
+constexpr unsigned messageLimit(Page p) {
+  return p == Page::Direct ? Editor::directBytes : Editor::channelBytes;
+}
 void send(bool dm) {
+  if (editor.length() > messageLimit(dm ? Page::Direct : Page::Channel)) {
+    show("Message full");
+    return;
+  }
   if (!editor.length())
     return;
   if (dm && prefs.ignores(recipient.id)) {
@@ -227,7 +234,7 @@ void send(bool dm) {
   } else {
     char name[32];
     snprintf(name, sizeof(name), "#miohere-tag-%s", active);
-    uint8_t data[138]{};
+    uint8_t data[18 + Editor::channelBytes]{};
     header(data, 2);
     data[17] = editor.length();
     memcpy(data + 18, editor.text(), data[17]);
@@ -443,7 +450,7 @@ void key(Key k, uint32_t now) {
       if (!picker.id)
         return;
       page = composePage;
-      if (!editor.insertEmoji(picker.id))
+      if (!editor.insertEmoji(picker.id, messageLimit(composePage)))
         show("Message full");
     } else
       picker.select(k);
@@ -820,7 +827,7 @@ void key(Key k, uint32_t now) {
     if (k == Key::Ok)
       send(page == Page::Direct);
     else
-      editor.edit(k, now, 120, finnish);
+      editor.edit(k, now, messageLimit(page), finnish);
   } else if (page == Page::Chats) {
     if (!chats.refresh(inbox, k)) {
       chats.reset();
@@ -1363,7 +1370,7 @@ void render() {
                          ? localRecord.contacts.name(recipient.key)
                          : tr("Private message"))
                   : active,
-              page == Page::Add ? 16 : 120);
+              page == Page::Add ? 16 : messageLimit(page));
   } else if (page == Page::Device && choice == 2) {
     RadioStatus::display(v, "Bluetooth", RadioStatus::bluetooth(readLink()));
   } else if (page == Page::Device) {

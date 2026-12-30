@@ -87,7 +87,7 @@ message history remain independent.
 
 Multi-tap 1 cycles punctuation, 2-9 letters, 0 space, star additional symbols.
 Hash cycles lower case, capitals and digits. Left/right move the insertion point.
-Wait 750 ms between letters on the same key. The message editor holds 120 UTF-8 bytes. Select Language on the home screen
+Wait 750 ms between letters on the same key. Channel messages allow 120 UTF-8 bytes and private messages allow 160, including emoji. Select Language on the home screen
 to switch between English and Finnish. In Finnish, key 2 also cycles through
 ä and å, and key 6 includes ö. Hash toggles uppercase and numeric entry.
 Tag names and hex key entry retain their restricted alphabet. The 6x10 font
@@ -519,6 +519,28 @@ Settings v5 reads v1 through v4 with an empty contact list. No label is
 copied into the mesh contact name, advertising packet or outgoing text.
 
 ## Verification
+
+Run the complete host suite from the prepared firmware checkout with
+Python 3.12+, clang/clang++, Pillow, cryptography, PlatformIO and a Flutter
+checkout with dependencies installed. Supply an independently saved Card
+firmware.zip outside .pio/build and the same SOURCE_DATE_EPOCH used to
+build it. The matching keyboard App checkout defaults to ../mio-here-app.
+
+```sh
+python tests/handheld/acceptance.py --baseline /path/to/card-before.zip --epoch 1796676773 --app ../mio-here-app
+```
+
+Use --flutter to specify the Flutter executable if needed. Fetch the App's
+Git LFS assets first. The suite checks the Helsinki TMAP checksum, uses the
+App's native reader to export two real map regions, and passes the Dart
+outputs through the keyboard map decoder. It also tests signed publisher
+grants from the App, a selected report in the other direction, and all
+three generated OTA packages. Test material stays in ignored temporary
+directories. Per-run logs and the host-pass.json report are under
+.build/keyboard-check-*. Inspect the listed skips, working tree state and
+application hashes. This suite does not flash hardware, deploy services,
+or perform the physical acceptance checks.
+
 
 Compile each of tests/handheld/input.cpp and tests/handheld/avatars.cpp
 with firmware/handheld/Input.cpp and firmware/handheld/Avatars.cpp using

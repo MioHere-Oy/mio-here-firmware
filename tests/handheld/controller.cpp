@@ -147,8 +147,18 @@ static void run() {
   assert(page == Page::Sender &&
          !strcmp(localRecord.contacts.name(remote), "a"));
   press(Key::Ok);
-  press(Key::D5);
+  assert(page == Page::Direct);
+  for (unsigned i = 0; i < 156; ++i)
+    press(i % 2 ? Key::D5 : Key::D6);
+  assert(editor.length() == 156);
+  press(Key::Up);
+  press(Key::D7);
   press(Key::Ok);
+  assert(editor.length() == 160);
+  press(Key::D3);
+  assert(editor.length() == 160);
+  press(Key::Ok);
+  assert(strlen(inbox.newest(0).body) == 160);
   assert(page == Page::Thread && device.dm == 1 &&
          inbox.newest(0).state == Message::Pending);
   assert(!memcmp(device.peer.id.pub_key, remote, 32));

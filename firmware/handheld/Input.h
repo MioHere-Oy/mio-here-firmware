@@ -60,7 +60,11 @@ struct Debounce {
 };
 
 class Editor {
-  char value_[121]{};
+public:
+  static constexpr unsigned channelBytes = 120, directBytes = 160;
+
+private:
+  char value_[directBytes + 1]{};
   unsigned length_ = 0, cursor_ = 0, cycle_ = 0;
   uint32_t last_ = 0;
   Key pending_ = Key::None;
@@ -82,7 +86,8 @@ public:
     length_ = cursor_ = strlen(s);
     return true;
   }
-  bool insertEmoji(unsigned id);
-  bool edit(Key key, uint32_t now, unsigned limit = 120, bool finnish = false);
+  bool insertEmoji(unsigned id, unsigned limit = channelBytes);
+  bool edit(Key key, uint32_t now, unsigned limit = channelBytes,
+            bool finnish = false);
 };
 } // namespace handheld

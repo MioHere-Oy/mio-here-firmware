@@ -38,6 +38,10 @@ int main(int argc, char **argv) {
   while (edit.insertEmoji(7)) {
   }
   assert(edit.length() == 120 && !edit.insertEmoji(1));
+  assert(edit.insertEmoji(7, Editor::directBytes));
+  for (unsigned i = 0; i < 9; ++i)
+    assert(edit.insertEmoji(7, Editor::directBytes));
+  assert(edit.length() == 160 && !edit.insertEmoji(7, Editor::directBytes));
   AvatarPicker picker;
   picker.select(Key::Left);
   assert(picker.id == 1849);

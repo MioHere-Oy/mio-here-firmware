@@ -1,6 +1,6 @@
 # MioHere Firmware
 
-[Protocol](docs/protocol.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Keyboard T9 controls and checks](docs/t9-keyboard.md) · [Protocol](docs/protocol.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 MioHere is an interest-channel firmware built on a pinned MeshCore companion transport. It supports public Tag messages, institution announcements and approximate Tag heatmap contributions through the MioHere App.
 
@@ -14,7 +14,7 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 - Mesh forwarding runs independently of the phone inbox; transport duplicate handling, path bounds and scheduling remain enabled.
 - The phone supplies time. Unknown time after boot is distinct from missing issuance.
 - One physical RST clears Bluetooth ownership for no-PIN re-pairing; normal software/OTA restart preserves bonds and identity.
-- A live App lease gates business reception. No offline business inbox or reconnect catch-up is accumulated.
+- A live App lease gates delivery to the phone. The keyboard T9 also has a local, RAM-only inbox after owner phone time sync. Reconnecting does not replay its history to the App.
 - Signed issuance records gate protected traffic; private transport covers discovery, Tag messages and coarse areas.
 - Owner-secured settings expose forwarding hops, path-hash length and timing, while ordinary radio retuning/power writes remain blocked.
 
@@ -23,9 +23,10 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 | PlatformIO environment | Board metadata | Bluetooth name | Validation |
 | --- | --- | --- | --- |
 | `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Physical Android / dual-T9 integration |
+| `miohere_t9_keyboard` | `miohere_t9_keyboard` | **MioHere T9** | Development build with OLED and keypad. Physical acceptance pending. |
 | `miohere-card` | `miohere_card` | **MioHere Card** | Build and software board checks; no physical Card acceptance |
 
-Current version: **MioHere-0.10.1**. The T9 is the Card interaction-test substitute. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
+The compiled version is **MioHere-0.11.1**. The keyboard build is not published to the OTA catalog. The BLE-only T9 was used for Card interaction tests. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
 
 ## Build
 
@@ -34,6 +35,7 @@ Requirements: Python 3.12+, PlatformIO Core and internet access for initial pinn
 ```sh
 python scripts/build_firmware.py --prepare
 pio run -e miohere_t9_companion_ble
+pio run -e miohere_t9_keyboard
 pio run -e miohere-card
 ```
 
@@ -89,7 +91,7 @@ python scripts/check_public_tree.py
 
 `CC` and `CXX` select host compilers. Synthetic tests cover signed storage, UID binding, rollback/idempotence, interrupted writes, independent crypto vectors, private transport, recovery proof and business-setting bounds. They neither require production credentials nor touch radios.
 
-Physical integration has covered dual T9s, server-downloaded Android BLE OTA, same-Tag text/emoji, signed feed filtering, background reception, non-retrieval of missed traffic, actual material-loss recovery, unpair/re-pair and heatmap withdrawal. This is not a range, battery-life, three-radio multi-hop, production-certification or physical Card claim. Internal logs and real device identifiers are not distributed.
+Physical integration has covered dual BLE-only T9s, server-downloaded Android BLE OTA, same-Tag text/emoji, signed feed filtering, background reception, non-retrieval of missed traffic, actual material-loss recovery, unpair/re-pair and heatmap withdrawal. This is not a range, battery-life, three-radio multi-hop, production-certification or physical Card claim. Internal logs and real device identifiers are not distributed.
 
 ## Layout
 

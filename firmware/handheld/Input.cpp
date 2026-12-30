@@ -1,10 +1,10 @@
 #include "Input.h"
 #include "Avatars.h"
 namespace handheld {
-bool Editor::insertEmoji(unsigned id) {
+bool Editor::insertEmoji(unsigned id, unsigned limit) {
   const char *token = emojiToken(id);
   unsigned bytes = strlen(token);
-  if (!bytes || length_ + bytes >= sizeof(value_))
+  if (!bytes || length_ + bytes > limit || length_ + bytes >= sizeof(value_))
     return false;
   pending_ = Key::None;
   memmove(value_ + cursor_ + bytes, value_ + cursor_, length_ - cursor_ + 1);

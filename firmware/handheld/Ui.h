@@ -53,7 +53,7 @@ struct View {
   }
   void compose(const Editor &e, const char *title, unsigned limit) {
     line(0, "%s", title);
-    char marked[122];
+    char marked[Editor::directBytes + 2];
     memcpy(marked, e.text(), e.cursor());
     marked[e.cursor()] = '_';
     memcpy(marked + e.cursor() + 1, e.text() + e.cursor(),
@@ -110,7 +110,7 @@ struct Message {
   uint32_t timestamp = 0;
   uint8_t node[8]{};
   char tag[17]{};
-  char body[161]{};
+  char body[Editor::directBytes + 1]{};
   uint32_t ack = 0, deadline = 0;
   enum State : uint8_t {
     Received,
