@@ -230,6 +230,24 @@ connector does not identify the controller. The default is a 128x64 SSD1306,
 with T9_OLED_SH1106 for an SH1106. Check 0x3c/0x3d and orientation on hardware.
 See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
+## Time authority
+
+The keyboard target reads time from the paired owner's BLE clock command.
+A cold boot has no phone anchor. GPS, automatic RTC probing and historical
+contact dates do not initialize the business clock. USB maintenance time
+can still support provisioning, but cannot on its own open business traffic.
+After a phone sync, authorization, V2 timestamps and the keyboard UI use
+the same UTC anchor. A further owner sync can correct time in either
+direction. Radio details > Authorization shows UTC and time since sync.
+
+The main loop extends raw 32-bit scheduler ticks at 1024 Hz before converting
+to seconds or milliseconds. This handles repeated tick wraps provided the
+loop runs at least once in each 48.5-day period. Sleep and UI deadlines use
+elapsed ticks and do not jump on phone clock correction. A UTC overflow
+requires a new sync. Test tests/handheld/clock.cpp with a C++17 compiler
+and firmware/handheld on the include path. Drift during long disconnected
+operation still depends on the physical oscillator.
+
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
 GPS does not set the clock. Verification of issuer endorsements outside the built-in directory

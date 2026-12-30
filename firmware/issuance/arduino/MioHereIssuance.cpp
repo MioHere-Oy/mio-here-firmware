@@ -17,6 +17,10 @@
 #include "ihere/security/recovery_receiver.hpp"
 #include "ihere/security/recovery_bundle.hpp"
 
+#if defined(MIOHERE_T9_KEYBOARD)
+extern "C" uint32_t miohere_keyboard_phone_utc();
+#endif
+
 namespace {
 using namespace ihere;
 using storage::RecordType;
@@ -53,7 +57,14 @@ struct Context {
   bool time_known{false};
   uint32_t epoch{0}, time_at{0};
   Context():backing(flash),material(backing,kMioHereFactoryManifestPublicKey,uid(),workspace),activation(material) {}
-  uint32_t now() const { return epoch + uint32_t(millis()-time_at)/1000; }
+  uint32_t now() const {
+#if defined(MIOHERE_T9_KEYBOARD)
+    // USB maintenance may initialize issuance before the owner phone connects.
+    // It must never take precedence over the keyboard's paired phone clock.
+    if (const auto utc = miohere_keyboard_phone_utc()) return utc;
+#endif
+    return epoch + uint32_t(millis()-time_at)/1000;
+  }
   IssuanceState state() const { return security::evaluate_issuance(material,time_known,now()); }
   security::PrivateTagProtocol* private_protocol() {
     if(state()!=IssuanceState::Ready){privacy.clear();previous_privacy.clear();previous_until=0;privacy_version=0;return nullptr;}
@@ -174,7 +185,12 @@ void command(uint8_t cmd,const uint8_t* payload,size_t size) {
 }
 extern "C" void miohere_issuance_begin(){(void)context();}
 extern "C" void miohere_issuance_set_time(uint32_t seconds){auto& c=context();c.epoch=seconds;c.time_at=millis();c.time_known=true;}
-extern "C" bool miohere_issuance_ready(){return context().state()==IssuanceState::Ready;}
+extern "C" bool miohere_issuance_ready(){
+#if defined(MIOHERE_T9_KEYBOARD)
+  if (!miohere_keyboard_phone_utc()) return false;
+#endif
+  return context().state()==IssuanceState::Ready;
+}
 extern "C" bool miohere_issuance_requires_recovery(){return security::needs_issuance_recovery(context().state());}
 extern "C" bool miohere_issuance_usb_byte(uint8_t byte){
   if(framer.collecting() && uint32_t(millis()-last_byte)>1500)framer.reset();
@@ -186,6 +202,13 @@ extern "C" bool miohere_issuance_usb_byte(uint8_t byte){
 extern "C" size_t miohere_issuance_status(uint8_t* out,size_t capacity){
   if(!out || capacity<102)return 0;
   memset(out,0,102);auto& c=context();out[0]=static_cast<uint8_t>(c.state());out[1]=c.time_known;
+#if defined(MIOHERE_T9_KEYBOARD)
+  if (!miohere_keyboard_phone_utc()) {
+    out[1]=0;
+    if (c.state()!=IssuanceState::RecoveryRequired)
+      out[0]=static_cast<uint8_t>(IssuanceState::PhoneTimeRequired);
+  }
+#endif
   memcpy(out+2,uid(),16);char did[64]{},fingerprint[17]{};device_id(did);
   out[18]=strlen(did);memcpy(out+19,did,out[18]);
   put32(out+82,schedule_summary(fingerprint));put32(out+86,c.material.status(RecordType::DeviceMaterial).version);

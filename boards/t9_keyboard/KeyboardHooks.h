@@ -6,6 +6,10 @@ struct ChannelDetails;
 namespace handheld {
 void tick(MyMesh &, bool companionConnected);
 bool listening();
+bool syncClock(uint32_t utc);
+uint32_t syncAge();
+uint32_t uptimeSeconds();
+uint32_t elapsedMs();
 bool commitChannel(MyMesh &radio, int slot, const ChannelDetails &next);
 uint8_t importGrant(const uint8_t *, size_t);
 void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,

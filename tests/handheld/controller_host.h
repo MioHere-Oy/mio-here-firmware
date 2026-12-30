@@ -180,6 +180,9 @@ struct DataStore {
   void loadPrefs(NodePrefs &p) { p = prefs; }
 } store;
 namespace handheld {
+uint32_t elapsedMs() { return millis(); }
+uint32_t uptimeSeconds() { return millis() / 1000; }
+uint32_t syncAge() { return authorized ? uptimeSeconds() : UINT32_MAX; }
 constexpr DirectoryEntry catalog[] = {{}};
 constexpr unsigned catalogCount = 0;
 Link readLink() {

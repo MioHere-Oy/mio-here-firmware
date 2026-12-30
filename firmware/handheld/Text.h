@@ -167,6 +167,7 @@ constexpr Translation labels[] = {
     {"Outside valid dates", "Ei voimassa nyt"},
     {"Check phone time", "Tarkista kellonaika"},
     {"Reconnect the App", "Yhdistä uudelleen"},
+    {"Sync age", "Synk. ikä"},
     {"Phone time synced", "Aika täsmäytetty"},
     {"Radio access ready", "Radio käytettävissä"},
     {"Status unavailable", "Tila ei tiedossa"},

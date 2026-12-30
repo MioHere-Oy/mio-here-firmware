@@ -3,14 +3,37 @@
 #include <Wire.h>
 #include <helpers/ArduinoHelpers.h>
 
+#include "KeyboardHooks.h"
+#include "LinkStatus.h"
+#include "PhoneClock.h"
 #include "target.h"
 
 KeyboardT9Board board;
 RADIO_CLASS radio =
     new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI);
 WRAPPER_CLASS radio_driver(radio, board);
-VolatileRTCClock fallback_clock;
-AutoDiscoverRTCClock rtc_clock(fallback_clock);
+KeyboardClock rtc_clock;
+namespace {
+static_assert(sizeof(TickType_t) == 4, "Expected 32-bit RTOS ticks");
+handheld::PhoneClock<configTICK_RATE_HZ> phone;
+} // namespace
+uint32_t KeyboardClock::getCurrentTime() {
+  return phone.now(xTaskGetTickCount());
+}
+void KeyboardClock::tick() { phone.tick(xTaskGetTickCount()); }
+bool handheld::syncClock(uint32_t utc) {
+  const auto link = readLink();
+  return link.storage && link.owner && link.connected &&
+         phone.sync(utc, xTaskGetTickCount());
+}
+uint32_t handheld::syncAge() { return phone.age(xTaskGetTickCount()); }
+uint32_t handheld::uptimeSeconds() { return phone.uptime(xTaskGetTickCount()); }
+uint32_t handheld::elapsedMs() {
+  return phone.milliseconds(xTaskGetTickCount());
+}
+extern "C" uint32_t miohere_keyboard_phone_utc() {
+  return rtc_clock.getCurrentTime();
+}
 EnvironmentSensorManager sensors;
 
 namespace {
@@ -41,10 +64,7 @@ uint16_t KeyboardT9Board::getBattMilliVolts() {
   return (total * 5000 + samples * 2048) / (samples * 4096);
 }
 
-bool radio_init() {
-  rtc_clock.begin(Wire);
-  return radio.std_init(&SPI);
-}
+bool radio_init() { return radio.std_init(&SPI); }
 
 mesh::LocalIdentity radio_new_identity() {
   RadioNoiseListener rng(radio);

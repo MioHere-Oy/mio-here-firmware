@@ -61,7 +61,7 @@ Chime chime;
 const char *const reasons[] = {"Unspecified", "Spam", "Abuse", "Excess traffic",
                                "Write a reason"};
 void notifyLocal(bool enabled) {
-  if (storeReady && chime.allowed(enabled, millis()))
+  if (storeReady && chime.allowed(enabled, elapsedMs()))
     board.notifyMessage();
 }
 const char *tr(const char *text) { return translate(finnish, text); }
@@ -181,7 +181,7 @@ bool commitChannel(MyMesh &radio, int slot, const ChannelDetails &next) {
         discovery = false;
         return false;
       }
-      nextAdvert = millis();
+      nextAdvert = elapsedMs();
     }
   }
   return updateSlot<MAX_GROUP_CHANNELS>(
@@ -290,7 +290,7 @@ void send(bool dm) {
     strcpy(m.tag, active);
   strcpy(m.body, editor.text());
   m.ack = expected;
-  m.deadline = millis() + timeout;
+  m.deadline = elapsedMs() + timeout;
   m.state = dm && expected ? Message::Pending : Message::Queued;
   editor.clear();
   if (dm) {
@@ -1150,7 +1150,7 @@ void render() {
     v.line(5, "%s  D:%s",
            miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
            discovery ? tr("on") : tr("off"));
-    if (!panel.physicalBack() && (millis() / 4000) % 2)
+    if (!panel.physicalBack() && (elapsedMs() / 4000) % 2)
       v.line(5, "%s", tr("Hold DEL to go back"));
   } else if (page == Page::CheckKeys) {
     char progress[20];
@@ -1449,6 +1449,13 @@ void render() {
     const auto guide = RadioStatus::access(RadioStatus::decode(raw, size));
     if (choice == 1) {
       RadioStatus::display(v, "Authorization", guide);
+      if (syncAge() != UINT32_MAX && miohere_issuance_ready()) {
+        auto utc = rtc_clock.getCurrentTime();
+        v.line(3, "%02u:%02u:%02u UTC", unsigned(utc / 3600 % 24),
+               unsigned(utc / 60 % 60), unsigned(utc % 60));
+        v.line(4, "%s %lu min", tr("Sync age"),
+               (unsigned long)(syncAge() / 60));
+      }
       panel.paint(v.rows, v.focus, 0);
       return;
     }
@@ -1594,12 +1601,12 @@ void render() {
       v.line(5, "%s", tr("< Label  OK Message"));
     }
   } else if (page == Page::Settings) {
-    advanced.paint(v, {mesh->getNumSentFlood(), mesh->getNumRecvFlood(),
-                       mesh->getNumSentDirect(), mesh->getNumRecvDirect(),
-                       uint32_t(mesh->getTotalAirTime()),
-                       uint32_t(mesh->getReceiveAirTime()),
-                       uint32_t(mesh->getRemainingTxBudget()),
-                       uint32_t(millis() / 1000)});
+    advanced.paint(v,
+                   {mesh->getNumSentFlood(), mesh->getNumRecvFlood(),
+                    mesh->getNumSentDirect(), mesh->getNumRecvDirect(),
+                    uint32_t(mesh->getTotalAirTime()),
+                    uint32_t(mesh->getReceiveAirTime()),
+                    uint32_t(mesh->getRemainingTxBudget()), uptimeSeconds()});
   }
   const bool writing = page == Page::Channel || page == Page::Direct;
   if (writing)
@@ -1671,7 +1678,7 @@ static uint8_t savePublisher(const uint8_t *p, size_t size, bool local) {
 int mapChunk(const uint8_t *data, size_t size) {
   if (!companionConnected || !miohere_issuance_ready())
     return -1;
-  auto result = sheet.write(data, size, millis(), linkGeneration());
+  auto result = sheet.write(data, size, elapsedMs(), linkGeneration());
   if (result >= 0 && data[2]) {
     mapLeft = 68;
     mapTop = 108;
@@ -1684,7 +1691,7 @@ int mapChunk(const uint8_t *data, size_t size) {
 size_t takeReport(uint8_t *out, size_t capacity) {
   if (page != Page::ReportWait)
     return 0;
-  auto n = handoff.take(inbox, millis(), canTransfer(), out, capacity);
+  auto n = handoff.take(inbox, elapsedMs(), canTransfer(), out, capacity);
   handoff.cancel();
   go(Page::Sender);
   show(n ? "Review on phone" : "Sharing cancelled");
@@ -1833,7 +1840,7 @@ void tick(MyMesh &radio, bool connected) {
     if (!storeReady)
       show("Storage error");
   }
-  uint32_t now = millis();
+  uint32_t now = elapsedMs();
   if (page == Page::AreaWait) {
     const auto before = gps.fix.state;
     if (companionConnected || !miohere_issuance_ready()) {

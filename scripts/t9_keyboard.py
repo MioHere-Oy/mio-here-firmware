@@ -47,6 +47,12 @@ replace_once("miohere_pairing.disconnect(connection_handle);",
 transport.write_text(body, encoding="utf-8")
 
 body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
+replace_once("  bootstrapRTCfromContacts();", "  // Keyboard time is set only by the paired phone.")
+replace_once("    miohere_issuance_set_time(secs);", """    if (!_serial || !_serial->isConnected() || !handheld::syncClock(secs)) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG); return;
+    }
+    miohere_issuance_set_time(secs);""")
+replace_once("      getRTCClock()->setCurrentTime(secs);", "      // Keyboard clock was synchronized above.")
 anchor = 'void MyMesh::handleCmdFrame(size_t len) {'
 replace_once(anchor, anchor + '''
   if(len>=5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0e",5)){

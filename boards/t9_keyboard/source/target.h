@@ -1,6 +1,6 @@
 #pragma once
 
-#include <helpers/AutoDiscoverRTCClock.h>
+#include <Mesh.h>
 #include <helpers/NRF52Board.h>
 #include <helpers/radiolib/CustomSX1262Wrapper.h>
 #include <helpers/sensors/EnvironmentSensorManager.h>
@@ -18,7 +18,14 @@ public:
 
 extern KeyboardT9Board board;
 extern WRAPPER_CLASS radio_driver;
-extern AutoDiscoverRTCClock rtc_clock;
+class KeyboardClock final : public mesh::RTCClock {
+public:
+  uint32_t getCurrentTime() override;
+  // Do not accept clock hints from contacts, network traffic or RTC probes.
+  void setCurrentTime(uint32_t) override {}
+  void tick() override;
+};
+extern KeyboardClock rtc_clock;
 extern EnvironmentSensorManager sensors;
 
 bool radio_init();
