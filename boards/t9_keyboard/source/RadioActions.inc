@@ -76,15 +76,32 @@ bool transmit(const char *name, const uint8_t *data, unsigned size) {
                         old);
   return true;
 }
-bool introduce(const char *tag) {
-  if (findChannel(discoveryName, true) < 0)
+Selection selection() {
+  Selection current;
+  current.collect(prefs, [](const char *tag) {
+    char name[32];
+    snprintf(name, sizeof(name), "#miohere-tag-%s", tag);
+    return findChannel(name, false) >= 0;
+  });
+  return current;
+}
+// Interest frames are complete snapshots, including the empty withdrawal.
+// Only the shared private transport serializes the on-air representation.
+bool announce(const Selection &current) {
+  if (companionConnected || !storeReady || !miohere_issuance_ready())
     return false;
-  uint8_t data[68]{};
+  if (findChannel(discoveryName, current.bytes[0] != 0) < 0)
+    return false;
+  uint8_t data[119]{};
+  header(data, 1);
+  memcpy(data + 16, current.bytes, current.size);
+  if (!transmit(discoveryName, data, 16 + current.size))
+    return false;
+  if (!current.bytes[0])
+    return true;
   header(data, 6);
   memcpy(data + 16, mesh->self_id.pub_key, 32);
   memcpy(data + 48, localRecord.avatar, 2);
-  data[50] = 1;
-  data[51] = strlen(tag);
-  memcpy(data + 52, tag, data[51]);
-  return transmit(discoveryName, data, 52 + data[51]);
+  memcpy(data + 50, current.bytes, current.size);
+  return transmit(discoveryName, data, 50 + current.size);
 }

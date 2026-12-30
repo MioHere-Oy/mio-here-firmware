@@ -1,4 +1,5 @@
 #include "Alerts.h"
+#include "Discovery.h"
 #include "Feeds.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
@@ -94,6 +95,49 @@ int main() {
   View view;
   view.compose(e, "Message", 120);
   assert(view.rows[3][19] == '_');
+  {
+    Preferences selected;
+    Selection interest;
+    assert(interest.size == 1 && !interest.bytes[0]);
+    assert(selected.toggleShare("trail") && selected.toggleShare("ski"));
+    assert(selected.toggleShare("metro") && selected.toggleShare("walk"));
+    interest.collect(selected,
+                     [](auto tag) { return strcmp(tag, "metro") != 0; });
+    assert(interest.bytes[0] == 3 && interest.contains("ski") &&
+           interest.contains("trail") && interest.contains("walk") &&
+           !interest.contains("metro"));
+    uint8_t frame[85] = {'I', 'H', 1, 1, 1};
+    memcpy(frame + 16, interest.bytes, interest.size);
+    Observations<2> recent;
+    assert(recent.observe(frame, 16 + interest.size, 100, 100));
+    assert(recent.count("ski", 100) == 1 && recent.count("trail", 100) == 1);
+    assert(!recent.observe(frame, 15 + interest.size, 101, 101));
+    assert(recent.count("walk", 101) == 1);
+    frame[4] = 2;
+    assert(recent.observe(frame, 16 + interest.size, 102, 102));
+    assert(recent.count("walk", 102) == 2);
+    frame[4] = 1;
+    frame[16] = 0;
+    assert(recent.observe(frame, 17, 103, 103));
+    frame[16] = 3;
+    assert(!recent.observe(frame, 16 + interest.size, 104, 102));
+    assert(!recent.observe(frame, 16 + interest.size, 104, 103));
+    assert(recent.count("walk", 104) == 1);
+    assert(recent.observe(frame, 16 + interest.size, 105, 105));
+    assert(recent.count("walk", 105) == 2);
+    recent.forget(frame + 4);
+    assert(recent.count("walk", 221) == 1 && recent.count("walk", 222) == 0);
+    for (unsigned i = 0; i < 4; ++i) {
+      memset(selected.advertised[i], 'a' + i, 16);
+      selected.advertised[i][16] = 0;
+    }
+    interest.collect(selected, [](auto) { return true; });
+    assert(interest.bytes[0] == 4 && interest.size == 69);
+    memcpy(frame + 16, interest.bytes, interest.size);
+    assert(recent.observe(frame, sizeof(frame), 500, 500));
+    assert(recent.count("aaaaaaaaaaaaaaaa", 500) == 1);
+    assert(recent.count("dddddddddddddddd", 500) == 1);
+  }
   Preferences consent;
   assert(!consent.commitShare("trail", [] { return false; }) &&
          !consent.shares("trail"));

@@ -47,7 +47,22 @@ The screen sleeps after 60 seconds of inactivity. The wake press is consumed
 without triggering the selected action, while radio processing continues. A maximum of four names can be selected.
 Discovery starts off after boot. The handset shares only selected names still
 present on the radio, in encrypted introductions and interest frames.
+Choose the Tags to share with star before enabling Discovery. The keyboard
+sends one complete interest list and one identity frame, using the same
+four-Tag limit and 40 second interval with 20 percent jitter as the App
+default. A queue failure schedules another attempt after 15 seconds.
+Stopping Discovery or removing the last shared Tag attempts one empty
+interest withdrawal. The radio does not guarantee delivery. An incoming
+phone connection stops keyboard discovery without overwriting the phone's
+advertisement. After disconnection, enable keyboard discovery explicitly.
 The phone has its own discovery control and local ignore list.
+
+Recent on the selected Tag counts distinct matching interest advertisements
+heard over the last 120 seconds, excluding this node and locally ignored
+nodes. Up to 64 recent snapshots are kept in RAM, including withdrawals.
+This is a bounded local observation count, not a channel population limit or
+a guarantee that a node is reachable. The direct-message key list and
+message history remain independent.
 
 Multi-tap 1 cycles punctuation, 2-9 letters, 0 space, star additional symbols.
 Hash cycles lower case, capitals and digits. Left/right move the insertion point.
@@ -293,7 +308,7 @@ firmware/handheld and firmware/issuance/include for status mapping tests.
 ## One-shot coarse area
 
 With a valid issued radio and synchronized clock, disconnect the phone,
-enable Discovery and mark a Tag with star. Open its map with Right, press
+mark a Tag with star and enable Discovery. Open its map with Right, press
 OK and choose 1, 5 (default), 10 or 20 km using Left/Right. These values
 describe nominal cell sizes, not guaranteed distances from a cell centre.
 OK starts GPS acquisition for at most two minutes. A valid GPGGA or GNGGA

@@ -2,6 +2,7 @@
 #include "ihere/security/recovery_credential.hpp"
 #include "ihere/security/sha256_hmac.hpp"
 #include "MioHereTagChannel.h"
+#include "../firmware/handheld/Discovery.h"
 #include <array>
 #include <cassert>
 #include <cstring>
@@ -40,6 +41,40 @@ void test_private_tag_protocol(){
   assert(std::strcmp(miohere::localTag("#miohere-tag-abcdefghijklmnop"),"abcdefghijklmnop")==0);
   PrivateTagName listening[2]{};std::strcpy(listening[0].text,hiking);std::strcpy(listening[1].text,cycling);
   PrivateTagDecoded out;
+  {
+    handheld::Preferences choices;
+    for (const char* name : {"hiking", "cycling", "music", "winter-sports"})
+      assert(choices.toggleShare(name));
+    handheld::Selection selected;
+    selected.collect(choices, [](const char*) { return true; });
+    std::uint8_t frame[119]{};
+    header(frame, 1, 51);
+    std::memcpy(frame+16, selected.bytes, selected.size);
+    assert(tx.encode(frame,16+selected.size,nullptr,now,prefix,wire.data(),wire.size(),size));
+    for (const char* name : {"hiking", "cycling", "music", "winter-sports"})
+      assert(!contains(wire.data(),size,name));
+    assert(rx.decode(wire.data(),size,listening,2,now,out));
+    handheld::Observations<4> nearby;
+    assert(nearby.observe(out.local_payload.data(),out.size,now,out.sent_at));
+    assert(nearby.count("hiking",now)==1 && nearby.count("cycling",now)==1);
+    assert(!nearby.count("music",now) && !nearby.count("winter-sports",now));
+    header(frame,1,52);
+    frame[16]=0;
+    assert(tx.encode(frame,17,nullptr,now+1,prefix,wire.data(),wire.size(),size));
+    assert(rx.decode(wire.data(),size,listening,2,now+1,out));
+    assert(nearby.observe(out.local_payload.data(),out.size,now+1,out.sent_at));
+    assert(!nearby.count("hiking",now+1) && !nearby.count("cycling",now+1));
+    header(frame,6,53);
+    std::memset(frame+16,0x77,32);
+    std::uint8_t id[32];
+    Sha256::digest(frame+16,32,id);
+    std::memcpy(frame+4,id,8);
+    frame[48]=88;frame[49]=2;
+    std::memcpy(frame+50,selected.bytes,selected.size);
+    assert(tx.encode(frame,50+selected.size,nullptr,now,prefix,wire.data(),wire.size(),size));
+    assert(rx.decode(wire.data(),size,listening,2,now,out));
+    assert(out.local_payload[50]==2 && out.local_payload[48]==88 && out.local_payload[49]==2);
+  }
   std::uint8_t identity[80]{},fingerprint[32]{};header(identity,6,9);
   std::memset(identity+16,0x77,32);Sha256::digest(identity+16,32,fingerprint);
   std::memcpy(identity+4,fingerprint,8);identity[48]=88;identity[49]=2;identity[50]=1;identity[51]=6;std::memcpy(identity+52,"hiking",6);

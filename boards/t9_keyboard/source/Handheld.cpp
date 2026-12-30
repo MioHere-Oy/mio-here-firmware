@@ -1,5 +1,6 @@
 #include "AreaReceiver.h"
 #include "DirectKeys.h"
+#include "Discovery.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
 #include "KeyboardHooks.h"
@@ -41,6 +42,7 @@ Inbox<24> inbox;
 Threads<24> chats;
 TagHistory history;
 RecentPackets recent;
+Observations<64> nearby;
 Editor editor;
 Preferences prefs;
 Feeds feeds;
@@ -176,9 +178,12 @@ bool commitChannel(MyMesh &radio, int slot, const ChannelDetails &next) {
   // The same rule applies when the paired phone replaces a slot.
   if (strcmp(old.name, next.name)) {
     const char *tag = miohere::localTag(old.name);
-    if (tag && prefs.shares(tag) && !prefs.commitShare(tag, persist)) {
-      discovery = false;
-      return false;
+    if (tag && prefs.shares(tag)) {
+      if (!prefs.commitShare(tag, persist)) {
+        discovery = false;
+        return false;
+      }
+      nextAdvert = millis();
     }
   }
   return updateSlot<MAX_GROUP_CHANNELS>(
@@ -207,6 +212,7 @@ void block(unsigned kind, const char *note) {
     return;
   }
   heat.forget(recipient.id);
+  nearby.forget(recipient.id);
   editor.clear();
   go(Page::Ignored);
   choice = at;
@@ -475,9 +481,30 @@ void key(Key k, uint32_t now) {
         return;
       }
       if (choice == 3) {
-        discovery = !discovery;
+        if (companionConnected) {
+          show("Use App discovery");
+          return;
+        }
+        if (discovery) {
+          discovery = false;
+          show(announce(Selection{}) ? "Discovery off" : "Off. Recall failed");
+          return;
+        }
+        if (!storeReady) {
+          show("Storage error");
+          return;
+        }
+        if (!listening()) {
+          show("Check auth / time");
+          return;
+        }
+        if (!selection().bytes[0]) {
+          show("Share Tag first");
+          return;
+        }
+        discovery = true;
         nextAdvert = now;
-        show(discovery ? "Discovery on" : "Discovery off");
+        show("Discovery on");
       } else {
         if (choice == 5)
           tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
@@ -1300,7 +1327,9 @@ void render() {
         v.line(row, "%s (%u)", entries[item], unread);
     }
     if (choice)
-      v.line(0, "%s < %s", tr("Tag channels"), tr("Sound"));
+      v.line(0, "%s %u  < %s", tr("Recent"),
+             nearby.count(displayedTag, rtc_clock.getCurrentTime()),
+             tr("Sound"));
     if (choice)
       v.line(5, "%s >%s DEL",
              prefs.shares(names[choice - 1]) ? tr("* Unshare") : tr("* Share"),
@@ -1723,24 +1752,29 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     }
     return;
   }
-  if (!packetId || !recent.remember(packetId))
+  if (!packetId)
     return;
+  uint8_t own[8];
+  digest(mesh->self_id.pub_key, own);
+  if (!memcmp(own, data + 4, 8) || prefs.ignores(data + 4) ||
+      !recent.remember(packetId))
+    return;
+  if (data[3] == 1) {
+    if (nearby.observe(data, size, rtc_clock.getCurrentTime(), sentAt))
+      dirty = true;
+    return;
+  }
   if (data[3] == 6 && size >= 53 && data[50] && data[51] <= 16 &&
       size >= 52u + data[51]) {
-    if (prefs.ignores(data + 4))
-      return;
     auto &peer = peers.hear(data + 16, data + 4, pinnedPeer());
     peer.avatar = uint16_t(data[48]) | (uint16_t(data[49]) << 8);
     peer.hops = hops;
     memcpy(peer.tag, data + 52, data[51]);
     peer.tag[data[51]] = 0;
-    if (!prefs.ignores(peer.id))
-      notifyLocal(
-          peer.visits.observe(data + 50, size - 50, localRecord.alerts));
+    notifyLocal(peer.visits.observe(data + 50, size - 50, localRecord.alerts));
     dirty = true;
-  }
-  if (prefs.ignores(data + 4))
     return;
+  }
   if (data[3] == 5) {
     if (heat.observe(data, size, rtc_clock.getCurrentTime(), sentAt))
       dirty = true;
@@ -1770,6 +1804,11 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
 void tick(MyMesh &radio, bool connected) {
   if (companionConnected != connected) {
     companionConnected = connected;
+    // Never keep a second discovery broadcaster running under one identity.
+    if (connected && discovery) {
+      discovery = false;
+      show("Use App discovery");
+    }
     dirty = true;
   }
   if (!mesh) {
@@ -1827,24 +1866,18 @@ void tick(MyMesh &radio, bool connected) {
   }
   if (action == ScreenTimer::Dispatch)
     key(k, now);
-  if (discovery && listening() && int32_t(now - nextAdvert) >= 0) {
-    char names[MAX_GROUP_CHANNELS][17];
-    auto count = tags(names);
-    static unsigned cursor = 0;
-    for (unsigned i = 0; i < count; ++i) {
-      const char *tag = names[cursor++ % count];
-      if (!prefs.shares(tag))
-        continue;
-      uint8_t data[34]{};
-      header(data, 1);
-      data[16] = 1;
-      data[17] = strlen(tag);
-      memcpy(data + 18, tag, data[17]);
-      if (introduce(tag))
-        transmit(discoveryName, data, 18 + data[17]);
-      break;
+  if (discovery && int32_t(now - nextAdvert) >= 0) {
+    const auto current = selection();
+    if (!current.bytes[0]) {
+      discovery = false;
+      show(announce(current) ? "Discovery off" : "Off. Recall failed");
+    } else if (!announce(current)) {
+      show("Discovery retry");
+      nextAdvert = now + 15000;
+    } else {
+      // Independent jitter within the App's default 40 s +/- 20% interval.
+      nextAdvert = now + 32000 + uint32_t(random(16001));
     }
-    nextAdvert = now + 120000;
   }
   // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
