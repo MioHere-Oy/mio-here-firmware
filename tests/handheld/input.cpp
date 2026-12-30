@@ -1,3 +1,4 @@
+#include "Alerts.h"
 #include "Feeds.h"
 #include "Heatmap.h"
 #include "Preferences.h"
@@ -131,6 +132,36 @@ int main() {
   localized.finnish = true;
   localized.compose(fi, "Test", 120);
   assert(!strcmp(localized.rows[1], "Åö_"));
+  Alerts alerts;
+  assert(alerts.valid() && alerts.mask("walk") == Alerts::Message);
+  assert(alerts.set("walk", 0) && !alerts.mask("walk"));
+  assert(alerts.mask("bike") == Alerts::Message);
+  assert(alerts.set("bike", Alerts::NewNode) && alerts.mask("bike") == 2);
+  assert(alerts.set("walk", 3) && alerts.mask("walk") == 3);
+  assert(!alerts.set("too-long-for-a-tag", 2) && !alerts.set("bike", 4));
+  assert(alerts.set("walk", 1) && alerts.mask("walk") == 1);
+  Visits visits;
+  uint8_t one[] = {1, 4, 'w', 'a', 'l', 'k'};
+  uint8_t two[] = {2, 4, 'w', 'a', 'l', 'k', 4, 'b', 'i', 'k', 'e'};
+  assert(!visits.observe(one, sizeof(one), alerts));
+  assert(!visits.observe(two, sizeof(two) - 1, alerts));
+  assert(visits.observe(two, sizeof(two), alerts));
+  assert(!visits.observe(two, sizeof(two), alerts));
+  Chime chime;
+  assert(!chime.allowed(false, 0xffffff00));
+  assert(chime.allowed(true, 0xffffff00));
+  assert(!chime.allowed(true, 200));
+  assert(chime.allowed(true, 3000));
+  Reasons why;
+  why.rows[0].kind = Reasons::Spam;
+  why.rows[1].kind = Reasons::Other;
+  memcpy(why.rows[1].note, "remember", 9);
+  why.erase(0, 2);
+  assert(why.rows[0].kind == Reasons::Other &&
+         !strcmp(why.rows[0].note, "remember"));
+  assert(!why.rows[1].note[0] && why.valid());
+  why.rows[0].kind = 255;
+  assert(!why.valid());
   ScreenTimer screen;
   assert(screen.update(59999, Key::None) == ScreenTimer::Idle);
   assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);

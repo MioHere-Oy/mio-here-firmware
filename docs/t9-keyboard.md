@@ -48,6 +48,22 @@ Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw
 signer is not an institution endorsement. Removing one requires confirmation.
 Local feed keys, ignored IDs and sharing choices use a separate internal FS file.
 
+## Local alerts and ignored nodes
+
+Press Left on a selected Tag to toggle message sounds and new-node sounds
+independently. The Alerts menu controls private messages and verified bulletins.
+Message sounds default on, new-node sounds off. Tones use P1.01 with a three
+second cooldown. Muting preserves reception and unread counts. Each peer retains
+four recent Tag associations in RAM. A first observation after eviction or reboot
+can trigger a new-node alert again.
+
+DEL on a heard node opens the reason menu. Choose a preset or enter a local
+note of up to 48 UTF-8 bytes. Ignored nodes can be reviewed and unblocked with
+confirmation from the home menu even without a recent radio introduction.
+Reasons and sound preferences are device-local. No reason is sent over the air.
+Version 1 settings are verified and migrated when next saved. The checksum
+detects accidental damage and does not provide confidentiality.
+
 ## Bring-up and limits
 
 The V1.0 schematic shows I2C on P0.13/14, keypad reset P0.19, interrupt
@@ -63,14 +79,17 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
 Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants, avatar editing,
-per-channel notifications and local reporting/recovery workflows
+and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
 ## Verification
 
-Compile tests/handheld/input.cpp with C++17 and -Ifirmware/handheld. The test
+Compile tests/handheld/input.cpp with firmware/handheld/Input.cpp using C++17
+and -Ifirmware/handheld. Compile tests/handheld/storage.cpp with
+firmware/issuance/src/security/sha256_hmac.cpp and both firmware/handheld
+and firmware/issuance/include on the include path. The test
 checks input timing, rollover, matrix numbering, bounds, consent, mute policy,
 feed framing and ACK state. Its injected feed verifier tests dispatch only.
 For Card regression, save a clean baseline firmware.zip, rebuild with identical

@@ -38,3 +38,9 @@ dest = out / 'KeyboardMesh.cpp'
 content = '#include "KeyboardHooks.h"\n' + body
 if not dest.exists() or dest.read_text(encoding='utf-8') != content:
     dest.write_text(content, encoding='utf-8')
+
+# Keep portable UI implementations in their own translation units.
+for path in (root / "firmware/handheld").glob("*.cpp"):
+    target = out / ("ui_" + path.name)
+    if not target.exists() or target.read_bytes() != path.read_bytes():
+        target.write_bytes(path.read_bytes())

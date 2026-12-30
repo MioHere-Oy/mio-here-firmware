@@ -27,6 +27,13 @@ Heatmap heat;
 constexpr unsigned zooms[] = {1, 5, 10, 20};
 LocalRecord localRecord;
 bool storeReady = false, finnish = false;
+Chime chime;
+const char *const reasons[] = {"Unspecified", "Spam", "Abuse", "Excess traffic",
+                               "Write a reason"};
+void notifyLocal(bool enabled) {
+  if (storeReady && chime.allowed(enabled, millis()))
+    board.notifyMessage();
+}
 const char *tr(const char *text) { return translate(finnish, text); }
 constexpr char feedName[] = "#miohere-announcements";
 MioHereBusinessSettings tuning;
@@ -35,6 +42,12 @@ constexpr const char *routing[] = {"Max hops", "Path hash bytes",
                                    "Direct delay x1000"};
 enum class Page {
   Home,
+  AlertsMenu,
+  TagAlerts,
+  Ignored,
+  Reason,
+  CustomReason,
+  Unignore,
   Heat,
   Feeds,
   FeedDetail,
@@ -59,6 +72,7 @@ char displayedTag[17]{};
 ScreenTimer screenTimer;
 char active[17]{}, status[rowBytes]{};
 struct Peer {
+  Visits visits;
   uint8_t key[32], id[8], hops;
   char tag[17];
 };
@@ -80,6 +94,51 @@ bool persist() {
     return true;
   show("Storage error");
   return false;
+}
+void block(unsigned kind, const char *note) {
+  if (prefs.ignores(recipient.id)) {
+    go(Page::Ignored);
+    return;
+  }
+  unsigned at = prefs.blockedCount;
+  if (!prefs.toggleIgnore(recipient.id)) {
+    show("Ignore list full");
+    return;
+  }
+  auto &detail = localRecord.reasons.rows[at];
+  detail.kind = kind;
+  snprintf(detail.note, sizeof(detail.note), "%s", note);
+  if (!persist()) {
+    prefs.toggleIgnore(recipient.id);
+    detail = Reasons::Detail{};
+    return;
+  }
+  heat.forget(recipient.id);
+  editor.clear();
+  go(Page::Ignored);
+  choice = at;
+  show("Ignored locally");
+}
+void unblock(unsigned at) {
+  if (at >= prefs.blockedCount)
+    return;
+  const unsigned last = prefs.blockedCount - 1;
+  auto original = localRecord.reasons.rows[at];
+  uint8_t id[8];
+  memcpy(id, prefs.blocked[at], 8);
+  localRecord.reasons.erase(at, prefs.blockedCount);
+  prefs.toggleIgnore(id);
+  if (!persist()) {
+    if (last != at)
+      memcpy(prefs.blocked[last], prefs.blocked[at], 8);
+    memcpy(prefs.blocked[at], id, 8);
+    ++prefs.blockedCount;
+    localRecord.reasons.rows[last] = localRecord.reasons.rows[at];
+    localRecord.reasons.rows[at] = original;
+    return;
+  }
+  go(Page::Ignored);
+  show("Ignore removed");
 }
 void send(bool dm) {
   if (!editor.length())
@@ -138,7 +197,8 @@ void send(bool dm) {
 }
 constexpr const char *home[] = {"Tag channels", "Messages",      "Heard nodes",
                                 "Discovery",    "Radio details", "Routing",
-                                "Signed feeds", "Language"};
+                                "Signed feeds", "Language",      "Alerts",
+                                "Ignored nodes"};
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
     return constrain(value + step * factor, low, high);
@@ -165,6 +225,23 @@ void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::CustomReason) {
+      editor.clear();
+      go(Page::Reason);
+      return;
+    }
+    if (page == Page::Reason) {
+      go(Page::Nodes);
+      return;
+    }
+    if (page == Page::Unignore) {
+      page = Page::Ignored;
+      return;
+    }
+    if (page == Page::TagAlerts) {
+      go(Page::Tags);
+      return;
+    }
     if (page == Page::ImportKey) {
       editor.clear();
       go(Page::Feeds);
@@ -186,11 +263,12 @@ void key(Key k, uint32_t now) {
     return;
   }
   if (page == Page::Home) {
-    move(choice, 8, k);
+    move(choice, 10, k);
     if (k == Key::Ok) {
-      constexpr Page targets[] = {Page::Tags, Page::Inbox,  Page::Nodes,
-                                  Page::Home, Page::Device, Page::Settings,
-                                  Page::Feeds};
+      constexpr Page targets[] = {Page::Tags,   Page::Inbox,  Page::Nodes,
+                                  Page::Home,   Page::Device, Page::Settings,
+                                  Page::Feeds,  Page::Home,   Page::AlertsMenu,
+                                  Page::Ignored};
       if (choice == 7) {
         finnish = !finnish;
         if (persist())
@@ -210,6 +288,48 @@ void key(Key k, uint32_t now) {
           tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
         go(targets[choice]);
       }
+    }
+  } else if (page == Page::Ignored && prefs.blockedCount) {
+    move(choice, prefs.blockedCount, k);
+    if (k == Key::Ok || k == Key::Del)
+      page = Page::Unignore;
+  } else if (page == Page::Unignore && k == Key::Ok) {
+    unblock(choice);
+  } else if (page == Page::Reason) {
+    move(choice, 5, k);
+    if (k == Key::Ok) {
+      if (choice == Reasons::Other) {
+        editor.clear();
+        go(Page::CustomReason);
+      } else
+        block(choice, "");
+    }
+  } else if (page == Page::CustomReason) {
+    if (k == Key::Ok) {
+      if (editor.length())
+        block(Reasons::Other, editor.text());
+      else
+        show("Enter a reason");
+    } else
+      editor.edit(k, now, 48, finnish);
+  } else if (page == Page::AlertsMenu || page == Page::TagAlerts) {
+    move(choice, 2, k);
+    if (k != Key::Ok)
+      return;
+    auto &alerts = localRecord.alerts;
+    if (page == Page::TagAlerts) {
+      uint8_t previous = alerts.mask(active);
+      if (!alerts.set(active, previous ^ (1 << choice))) {
+        show("Alert list full");
+        return;
+      }
+      if (!persist())
+        alerts.set(active, previous);
+    } else {
+      auto &flag = choice ? alerts.bulletin : alerts.direct;
+      flag ^= 1;
+      if (!persist())
+        flag ^= 1;
     }
   } else if (page == Page::Feeds) {
     move(choice, feeds.count + 1, k);
@@ -261,6 +381,11 @@ void key(Key k, uint32_t now) {
       return;
     }
     move(choice, n + 1, k);
+    if (choice && choice <= n && k == Key::Left) {
+      strcpy(active, names[choice - 1]);
+      go(Page::TagAlerts);
+      return;
+    }
     if (choice && choice <= n && k == Key::Right) {
       strcpy(active, names[choice - 1]);
       go(Page::Heat);
@@ -361,14 +486,15 @@ void key(Key k, uint32_t now) {
       go(Page::PublicKey);
     }
     if (k == Key::Del) {
-      if (!prefs.toggleIgnore(peers[choice].id))
-        show("Ignore list full");
-      else if (persist()) {
-        if (prefs.ignores(peers[choice].id))
-          heat.forget(peers[choice].id);
-        show(prefs.ignores(peers[choice].id) ? "Ignored locally"
-                                             : "Ignore removed");
-      }
+      recipient = peers[choice];
+      if (prefs.ignores(recipient.id)) {
+        go(Page::Unignore);
+        while (choice < prefs.blockedCount &&
+               memcmp(prefs.blocked[choice], recipient.id, 8))
+          ++choice;
+      } else
+        go(Page::Reason);
+      return;
     }
     if (k == Key::Ok) {
       recipient = peers[choice];
@@ -404,8 +530,8 @@ void render() {
   View v;
   v.finnish = finnish;
   if (page == Page::Home) {
-    const char *items[8];
-    for (unsigned i = 0; i < 8; ++i)
+    const char *items[10];
+    for (unsigned i = 0; i < 10; ++i)
       items[i] = tr(home[i]);
     char badge[rowBytes];
     if (inbox.unread()) {
@@ -413,10 +539,48 @@ void render() {
       items[1] = badge;
     }
     items[7] = finnish ? "Kieli: Suomi" : "Language: English";
-    v.menu("MioHere T9", items, 8, choice);
+    v.menu("MioHere T9", items, 10, choice);
     v.line(5, "%s  D:%s",
            miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
            discovery ? tr("on") : tr("off"));
+  } else if (page == Page::AlertsMenu || page == Page::TagAlerts) {
+    bool local = page == Page::TagAlerts;
+    auto &alerts = localRecord.alerts;
+    unsigned mask =
+        local ? alerts.mask(active) : alerts.direct + 2 * alerts.bulletin;
+    v.line(0, "%s", local ? active : tr("Alerts"));
+    v.line(1, "%s %s", tr(local ? "Messages" : "Private message"),
+           tr(mask & 1 ? "on" : "off"));
+    v.line(2, "%s %s", tr(local ? "New nodes" : "Signed feeds"),
+           tr(mask & 2 ? "on" : "off"));
+    v.focus = choice + 1;
+    if (!local)
+      v.line(4, "%s", tr("Tags: Left for sound"));
+    v.line(5, "%s", tr("OK Toggle"));
+  } else if (page == Page::Reason) {
+    const char *items[5];
+    for (unsigned i = 0; i < 5; i++)
+      items[i] = tr(reasons[i]);
+    v.menu(tr("Ignore reason"), items, 5, choice);
+  } else if (page == Page::CustomReason) {
+    v.compose(editor, tr("Ignore reason"), 48);
+  } else if (page == Page::Ignored || page == Page::Unignore) {
+    v.line(0, "%s %u/%u", tr("Ignored"), prefs.blockedCount ? choice + 1 : 0,
+           prefs.blockedCount);
+    if (choice < prefs.blockedCount) {
+      auto id = prefs.blocked[choice];
+      for (unsigned i = 0; i < 8; i++)
+        snprintf(v.rows[1] + i * 2, 3, "%02X", id[i]);
+      auto &detail = localRecord.reasons.rows[choice];
+      if (detail.kind == Reasons::Other) {
+        for (unsigned i = 0; i < 3; ++i)
+          slice(v.rows[i + 2], detail.note, i * 20, 20);
+      } else
+        v.line(2, "%s", tr(reasons[detail.kind]));
+      v.line(5, "%s",
+             tr(page == Page::Unignore ? "OK Allow  Back No" : "OK Unignore"));
+    } else
+      v.line(2, "%s", tr("No ignored nodes"));
   } else if (page == Page::Feeds) {
     char labels[8][22]{};
     const char *items[9] = {tr("Add signing key")};
@@ -457,6 +621,8 @@ void render() {
       choice = 0;
     strcpy(displayedTag, choice ? names[choice - 1] : "");
     v.menu(tr("Tag channels"), entries, n + 1, choice);
+    if (choice)
+      v.line(0, "%s < %s", tr("Tag channels"), tr("Sound"));
     if (choice)
       v.line(5, "%s >%s DEL",
              prefs.shares(names[choice - 1]) ? tr("* Unshare") : tr("* Share"),
@@ -570,6 +736,7 @@ void direct(const uint8_t *key, const char *text) {
   auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
                            index, pageOffset);
   memcpy(m.node, id, 8);
+  notifyLocal(localRecord.alerts.direct);
   strcpy(m.tag, "DM");
   snprintf(m.body, sizeof(m.body), "%s", text);
   dirty = true;
@@ -595,8 +762,10 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
                        mesh::Identity signer;
                        memcpy(signer.pub_key, key, 32);
                        return signer.verify(sig, msg, length);
-                     }))
+                     })) {
+      notifyLocal(localRecord.alerts.bulletin);
       dirty = true;
+    }
     return;
   }
   if (!packetId || !recent.remember(packetId))
@@ -608,7 +777,8 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
       ++i;
     if (i == 32)
       return;
-    if (i == peerCount)
+    const bool first = i == peerCount;
+    if (first)
       ++peerCount;
     auto &peer = peers[i];
     memcpy(peer.key, data + 16, 32);
@@ -616,6 +786,9 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     peer.hops = hops;
     memcpy(peer.tag, data + 52, data[51]);
     peer.tag[data[51]] = 0;
+    if (!prefs.ignores(peer.id))
+      notifyLocal(
+          peer.visits.observe(data + 50, size - 50, localRecord.alerts));
     dirty = true;
   }
   if (prefs.ignores(data + 4))
@@ -636,6 +809,7 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     return;
   auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
                            index, pageOffset);
+  notifyLocal(localRecord.alerts.mask(tag) & Alerts::Message);
   memcpy(m.node, data + 4, 8);
   strcpy(m.tag, tag);
   memcpy(m.body, data + 18 + data[16], data[17]);

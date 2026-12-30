@@ -6,13 +6,20 @@
 #include "target.h"
 
 KeyboardT9Board board;
-RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI);
+RADIO_CLASS radio =
+    new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI);
 WRAPPER_CLASS radio_driver(radio, board);
 VolatileRTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 EnvironmentSensorManager sensors;
 
+namespace {
+constexpr uint8_t buzzerPin = 33; // P1.01, BEE_EN via the transistor driver.
+}
+void KeyboardT9Board::notifyMessage() { tone(buzzerPin, 2100, 85); }
 void KeyboardT9Board::begin() {
+  pinMode(buzzerPin, OUTPUT);
+  digitalWrite(buzzerPin, LOW);
   NRF52BoardDCDC::begin();
   pinMode(PIN_VBAT_READ, INPUT);
   Wire.begin();

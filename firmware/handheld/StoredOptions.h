@@ -1,0 +1,63 @@
+#pragma once
+#include "Alerts.h"
+#include "Feeds.h"
+#include "Preferences.h"
+#include "ihere/security/sha256_hmac.hpp"
+#include <stddef.h>
+
+namespace handheld {
+// No message bodies or private credentials are included in this file.
+struct StoredOptions {
+  // Low seven bits are the format version. Existing v1 records use English.
+  uint8_t version = 1;
+  Preferences preferences{};
+  uint8_t count = 0;
+  uint8_t keys[8][32]{};
+  Alerts alerts{};
+  Reasons reasons{};
+  uint8_t checksum[32]{};
+  void hash(uint8_t *out,
+            size_t bytes = offsetof(StoredOptions, checksum)) const {
+    ihere::security::Sha256::digest(reinterpret_cast<const uint8_t *>(this),
+                                    bytes, out);
+  }
+  void encode(const Preferences &options, const Feeds &feeds, bool finnish) {
+    version = finnish ? 0x82 : 2;
+    preferences = options;
+    count = feeds.count;
+    memset(keys, 0, sizeof(keys));
+    for (unsigned i = 0; i < count; ++i)
+      memcpy(keys[i], feeds.sources[i].key, 32);
+    hash(checksum);
+  }
+  bool decode(size_t size, Preferences &options, Feeds &feeds, bool &finnish) {
+    const bool legacy = size == offsetof(StoredOptions, alerts) + 32;
+    if (!legacy && size != sizeof(*this))
+      return false;
+    size_t payload = size - 32;
+    const auto *stored = reinterpret_cast<const uint8_t *>(this) + payload;
+    uint8_t check[32];
+    hash(check, payload);
+    if ((version & 0x7f) != (legacy ? 1 : 2) || count > 8 ||
+        preferences.blockedCount > 32 || memcmp(stored, check, 32))
+      return false;
+    if (legacy) {
+      static const Alerts defaults{};
+      static const Reasons blank{};
+      alerts = defaults;
+      reasons = blank;
+    }
+    if (!alerts.valid() || !reasons.valid())
+      return false;
+    for (auto &tag : preferences.advertised)
+      if (!memchr(tag, 0, sizeof(tag)))
+        return false;
+    finnish = (version & 0x80) != 0;
+    options = preferences;
+    feeds.count = count;
+    for (unsigned i = 0; i < count; ++i)
+      memcpy(feeds.sources[i].key, keys[i], 32);
+    return true;
+  }
+};
+} // namespace handheld
