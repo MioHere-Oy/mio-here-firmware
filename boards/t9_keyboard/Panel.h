@@ -171,6 +171,7 @@ public:
   }
   bool physicalBack() const { return backGpio; }
   bool matrixReady() const { return keypad; }
+  unsigned displayAddress() const { return screen ? oledAddress : 0; }
   bool available() const { return screen; }
   void sleep(bool enabled) {
     del.reset();

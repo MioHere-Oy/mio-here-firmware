@@ -4,6 +4,8 @@ from pathlib import Path
 import tempfile
 import subprocess
 import shutil
+import runpy
+import json
 
 root = Path(__file__).resolve().parents[2]
 board = root / "boards/t9_keyboard"
@@ -66,4 +68,25 @@ with tempfile.TemporaryDirectory() as folder:
         cwd=out,
         check=True,
     )
-    subprocess.run([str(exe)], cwd=out, check=True, timeout=20)
+    result = subprocess.check_output([str(exe)], cwd=out, timeout=20)
+    status = runpy.run_path(str(root / "tools/t9_keyboard_status.py"))
+    frames = [line for line in result.splitlines() if line.startswith(b"MKEY ")]
+    reports = [status["parse"](line) for line in frames]
+    assert [row["keys_seen"] for row in reports] == [0, 19, 0]
+    for changes in [
+        {"target": "miohere_t9"},
+        {"target": "miohere_card"},
+        {"hardware_uid": "not-allowed"},
+        {"keys_seen": 20},
+        {"key_test": 0},
+        {"back_gpio": 0},
+        {"matrix": True},
+        {"display_address": 62},
+    ]:
+        try:
+            status["parse"](b"MKEY " + json.dumps({**reports[1], **changes}).encode())
+        except ValueError:
+            continue
+        raise AssertionError("Unexpected status accepted")
+    print(result.splitlines()[-1].decode())
+    print("Keyboard USB diagnostics: parser and active-test counts passed.")

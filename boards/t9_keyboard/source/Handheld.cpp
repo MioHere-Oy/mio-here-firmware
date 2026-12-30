@@ -1736,6 +1736,29 @@ size_t takeReport(uint8_t *out, size_t capacity) {
   show(n ? "Review on phone" : "Sharing cancelled");
   return n;
 }
+bool keyboardStatus(char *out, size_t capacity) {
+  if (!out || !capacity)
+    return false;
+// Do not expose identifiers, ordinary key presses, payloads or key material.
+// OLED type is the selected driver, not a probed controller identity.
+#ifdef T9_OLED_SH1106
+  constexpr auto driver = "SH1106";
+#else
+  constexpr auto driver = "SSD1306";
+#endif
+  bool testing = page == Page::CheckKeys;
+  int n = snprintf(
+      out, capacity,
+      "MKEY "
+      "{\"schema\":1,\"target\":\"miohere_t9_keyboard\",\"version\":\"%s\","
+      "\"driver\":\"%s\",\"display_address\":%u,\"matrix\":%u,\"back_gpio\":%u,"
+      "\"key_test\":%u,\"keys_seen\":%u,\"settings\":%u,\"phone_time\":%u}",
+      FIRMWARE_VERSION, driver, panel.displayAddress(),
+      unsigned(panel.matrixReady()), unsigned(panel.physicalBack()),
+      unsigned(testing), testing ? keyCheck.count() : 0u, unsigned(storeReady),
+      unsigned(syncAge() != UINT32_MAX));
+  return n > 0 && size_t(n) < capacity;
+}
 bool listening() { return mesh && miohere_issuance_ready(); }
 const uint8_t *ack(uint32_t code) {
   const auto *peer = inbox.acknowledge(code);
@@ -1853,6 +1876,68 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
   memcpy(m.body, data + 18 + data[16], data[17]);
   dirty = true;
 }
+// Keep poll paths separate. GCC 14.2 for nRF52 can fail during RTL
+// loop cleanup when these paths inline into one large tick function.
+namespace {
+static __attribute__((noinline)) void pollPanel(uint32_t now) {
+  bool beforePoll = panel.available();
+  auto k = panel.poll(now);
+  if (beforePoll != panel.available())
+    dirty = true;
+  const auto action = screenTimer.update(now, k);
+  if (action == ScreenTimer::Sleep) {
+    if (page == Page::ReportWait) {
+      handoff.cancel();
+      go(Page::Sender);
+    }
+    panel.sleep(true);
+  }
+  if (action == ScreenTimer::Wake) {
+    panel.sleep(false);
+    dirty = true;
+  }
+  if (action == ScreenTimer::Dispatch)
+    key(k, now);
+}
+static void pollDiscovery(uint32_t now) {
+  if (discovery && int32_t(now - nextAdvert) >= 0) {
+    const auto current = selection();
+    if (!current.bytes[0]) {
+      discovery = false;
+      show(announce(current) ? "Discovery off" : "Off. Recall failed");
+    } else if (!announce(current)) {
+      show("Discovery retry");
+      nextAdvert = now + 15000;
+    } else {
+      nextAdvert = now + localRecord.timing.delayMs(
+                             random(2 * localRecord.timing.spreadMs() + 1));
+    }
+  }
+}
+static void pollTransfers(uint32_t now, bool connected) {
+  if (page == Page::AreaWait) {
+    const auto before = gps.fix.state;
+    if (companionConnected || !miohere_issuance_ready()) {
+      gps.cancel();
+      go(Page::AreaSetup);
+      show("Sharing cancelled");
+    } else {
+      gps.poll(now);
+      if (gps.fix.state != before)
+        dirty = true;
+      if (gps.fix.state == AreaFix::Idle) {
+        go(Page::AreaSetup);
+        show(before == AreaFix::Seeking ? "No GPS fix" : "Fix expired");
+      }
+    }
+  }
+  if (page == Page::ReportWait && !handoff.pending(inbox, now, canTransfer())) {
+    go(Page::Sender);
+    show("Sharing cancelled");
+  }
+  sheet.expire(now, linkGeneration(), connected);
+}
+} // namespace
 void tick(MyMesh &radio, bool connected) {
   if (companionConnected != connected) {
     companionConnected = connected;
@@ -1879,59 +1964,10 @@ void tick(MyMesh &radio, bool connected) {
     if (!storeReady)
       show("Storage error");
   }
-  uint32_t now = elapsedMs();
-  if (page == Page::AreaWait) {
-    const auto before = gps.fix.state;
-    if (companionConnected || !miohere_issuance_ready()) {
-      gps.cancel();
-      go(Page::AreaSetup);
-      show("Sharing cancelled");
-    } else {
-      gps.poll(now);
-      if (gps.fix.state != before)
-        dirty = true;
-      if (gps.fix.state == AreaFix::Idle) {
-        go(Page::AreaSetup);
-        show(before == AreaFix::Seeking ? "No GPS fix" : "Fix expired");
-      }
-    }
-  }
-  if (page == Page::ReportWait && !handoff.pending(inbox, now, canTransfer())) {
-    go(Page::Sender);
-    show("Sharing cancelled");
-  }
-  sheet.expire(now, linkGeneration(), connected);
-  bool beforePoll = panel.available();
-  auto k = panel.poll(now);
-  if (beforePoll != panel.available())
-    dirty = true;
-  const auto action = screenTimer.update(now, k);
-  if (action == ScreenTimer::Sleep) {
-    if (page == Page::ReportWait) {
-      handoff.cancel();
-      go(Page::Sender);
-    }
-    panel.sleep(true);
-  }
-  if (action == ScreenTimer::Wake) {
-    panel.sleep(false);
-    dirty = true;
-  }
-  if (action == ScreenTimer::Dispatch)
-    key(k, now);
-  if (discovery && int32_t(now - nextAdvert) >= 0) {
-    const auto current = selection();
-    if (!current.bytes[0]) {
-      discovery = false;
-      show(announce(current) ? "Discovery off" : "Off. Recall failed");
-    } else if (!announce(current)) {
-      show("Discovery retry");
-      nextAdvert = now + 15000;
-    } else {
-      nextAdvert = now + localRecord.timing.delayMs(
-                             random(2 * localRecord.timing.spreadMs() + 1));
-    }
-  }
+  const uint32_t now = elapsedMs();
+  pollTransfers(now, connected);
+  pollPanel(now);
+  pollDiscovery(now);
   // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
     inbox.expire(now);

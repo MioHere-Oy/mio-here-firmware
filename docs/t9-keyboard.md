@@ -250,11 +250,32 @@ Repeated inputs do not increase the count. The fallback never counts as a
 physical Back press. Expect 18/19 when NFC prevents the physical Back input.
 Hold DEL to exit. The diagnostic does not execute normal menu actions.
 
-S2 drives a power-control circuit. Confirm side switch
-wiring and NFC pin configuration before assigning shortcuts. The display
+The V1.0 board assembly places the switched accessory supply at the upper
+side-key position (S3 on the enclosure), the power controller button at S2,
+and the hardware slide switch at SW1. Neither side button has a separate
+MCU key signal on that revision. Keep these hardware controls out of the
+software key test. Check physical alignment on the actual build. The display
 connector does not identify the controller. The default is a 128x64 SSD1306,
 with T9_OLED_SH1106 for an SH1106. Check 0x3c/0x3d and orientation on hardware.
 See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
+
+## Read-only USB bring-up
+
+After confirming the board and its CDC port, run
+`python tools/t9_keyboard_status.py --port COM8 --watch 30` using pyserial.
+Replace COM8 with the confirmed port. The tool sends only the ASCII byte K
+at 115200 baud. It does not scan other ports, set the clock, provision,
+reset, enter DFU, change Bluetooth ownership or submit network requests.
+Do not run concurrently with the provisioning tool or serial monitor.
+
+The MKEY line reports the firmware target and version, compiled display
+driver, OLED address (60 or 61 decimal, zero if unavailable), keypad
+availability, Back pin mode, settings load and phone time status. The
+distinct key count is reported only in the Key test page. No key sequence,
+Node ID, hardware UID, contact, Tag, credential or message is returned.
+These fields are software observations, not physical board identification,
+screen image verification or a signature. A missing reply does not establish
+a specific model. Do not use it to select an image automatically.
 
 ## Time authority
 

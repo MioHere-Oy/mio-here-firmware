@@ -6,6 +6,7 @@ struct ChannelDetails;
 namespace handheld {
 void tick(MyMesh &, bool companionConnected);
 bool listening();
+bool keyboardStatus(char *out, size_t capacity);
 bool syncClock(uint32_t utc);
 uint32_t syncAge();
 uint32_t uptimeSeconds();

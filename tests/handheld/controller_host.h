@@ -16,7 +16,7 @@ constexpr int MAX_GROUP_CHANNELS = 40, MAX_GROUP_DATA_LENGTH = 165,
               MAX_PATH_SIZE = 64;
 constexpr int ADV_TYPE_CHAT = 1, OUT_PATH_UNKNOWN = 255, PATH_HASH_SIZE = 1,
               PUB_KEY_SIZE = 32;
-constexpr char FIRMWARE_VERSION[] = "Host test";
+constexpr char FIRMWARE_VERSION[] = "MioHere-0.0.0";
 static bool authorized = true, connected = false;
 static uint32_t nowMs = 0, epoch = 1;
 static uint32_t millis() { return nowMs; }
@@ -204,6 +204,7 @@ struct Panel {
     next = Key::None;
     return ok ? k : Key::None;
   }
+  unsigned displayAddress() const { return ok ? 60 : 0; }
   bool available() { return ok; }
   void begin() {}
   void sleep(bool enabled) { sleeping = enabled; }

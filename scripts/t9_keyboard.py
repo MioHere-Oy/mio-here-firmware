@@ -34,6 +34,7 @@ replace_once("if (dest[4]==10 || dest[4]==11) return len;",
 anchor = 'static SerialBLEInterface* instance = nullptr;'
 replace_once(anchor, anchor + """
 #include "LinkStatus.h"
+#include "KeyboardHooks.h"
 static volatile uint32_t linkEpoch;
 uint32_t handheld::linkGeneration(){return linkEpoch;}
 handheld::Link handheld::readLink() {
@@ -44,6 +45,10 @@ handheld::Link handheld::readLink() {
 """)
 replace_once("miohere_pairing.disconnect(connection_handle);",
              "++linkEpoch; miohere_pairing.disconnect(connection_handle);")
+replace_once("    if (diagnostic == '?') {", """    if (diagnostic == 'K') {
+      char report[256]{};
+      if (handheld::keyboardStatus(report,sizeof(report))) Serial.println(report);
+    } else if (diagnostic == '?') {""")
 transport.write_text(body, encoding="utf-8")
 
 body = (src / "MyMesh.cpp").read_text(encoding="utf-8")

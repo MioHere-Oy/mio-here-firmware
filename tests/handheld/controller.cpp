@@ -32,6 +32,19 @@ static void run() {
   assert(home.entry().page == Page::Nodes);
   press(Key::Back);
   assert(home.entry().page == Page::Tags);
+  char report[256]{};
+  assert(!keyboardStatus(report, 12));
+  assert(keyboardStatus(report, sizeof(report)));
+  puts(report);
+  navigate(15);
+  assert(page == Page::CheckKeys);
+  for (unsigned i = 1; i <= KeyCheck::total; i++)
+    press(Key(i));
+  assert(keyboardStatus(report, sizeof(report)));
+  puts(report);
+  press(Key::HoldDel);
+  assert(keyboardStatus(report, sizeof(report)));
+  puts(report);
   navigate(0);
   assert(page == Page::Tags);
   press(Key::Ok);
