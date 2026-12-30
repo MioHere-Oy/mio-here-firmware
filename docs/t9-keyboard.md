@@ -128,6 +128,18 @@ remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
+## Tag reading
+
+The Tag menu shows per-channel unread counts. OK opens the oldest unread
+message, or the latest retained message when all have been read. Up moves
+towards newer messages and Down towards older ones, wrapping within that
+Tag. Left/right page through text. OK composes even in an empty channel.
+Back cancels composition and returns to the channel. Sending selects the
+queued item without marking other messages read. Private conversations
+never enter this view, even when their discovery context matches the Tag.
+Selection follows a message serial, not its ring index. Eviction returns
+the reader to the Tag list. The same 24 RAM slots serve all readers.
+
 ## Private chats
 
 Chats groups the private items in the same 24-message ring by full public key.

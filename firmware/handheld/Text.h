@@ -57,6 +57,9 @@ struct Translation {
   const char *fi;
 };
 constexpr Translation labels[] = {
+    {"Tag", "Tag"},
+    {"No messages", "Ei viestejä"},
+    {"OK Write  Back Tags", "OK Kirjoita Tak. Tag"},
     {"Tag channels", "Tag-kanavat"},
     {"Messages", "Viestit"},
     {"Heard nodes", "Kuullut solmut"},

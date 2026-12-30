@@ -8,6 +8,7 @@
 #include "MyMesh.h"
 #include "Panel.h"
 #include "Preferences.h"
+#include "TagHistory.h"
 #include "Threads.h"
 #include "Ui.h"
 #include "target.h"
@@ -21,6 +22,7 @@ MyMesh *mesh;
 
 Inbox<24> inbox;
 Threads<24> chats;
+TagHistory history;
 RecentPackets recent;
 Editor editor;
 Preferences prefs;
@@ -60,6 +62,7 @@ enum class Page {
   Tags,
   Remove,
   Add,
+  TagReader,
   Channel,
   Inbox,
   Chats,
@@ -213,8 +216,10 @@ void send(bool dm) {
   if (dm) {
     chats.select(m);
     go(Page::Thread);
-  } else
-    go(Page::Inbox);
+  } else {
+    history.select(m);
+    go(Page::TagReader);
+  }
 }
 constexpr const char *home[] = {
     "Tag channels", "Messages",     "Heard nodes", "Discovery", "Radio details",
@@ -247,6 +252,22 @@ void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::TagReader) {
+      go(Page::Tags);
+      char names[MAX_GROUP_CHANNELS][17];
+      auto n = tags(names);
+      for (unsigned i = 0; i < n; ++i)
+        if (!strcmp(names[i], active)) {
+          choice = i + 1;
+          break;
+        }
+      return;
+    }
+    if (page == Page::Channel) {
+      editor.clear();
+      go(Page::TagReader);
+      return;
+    }
     if (page == Page::Thread) {
       go(Page::Chats);
       return;
@@ -288,11 +309,9 @@ void key(Key k, uint32_t now) {
       choice = peerChoice;
       return;
     }
-    if (page == Page::Add || page == Page::Channel)
+    if (page == Page::Add)
       editor.clear();
-    go(page == Page::Heat || page == Page::Channel || page == Page::Add
-           ? Page::Tags
-           : Page::Home);
+    go(page == Page::Heat || page == Page::Add ? Page::Tags : Page::Home);
     return;
   }
   if (page == Page::Home) {
@@ -474,7 +493,8 @@ void key(Key k, uint32_t now) {
         go(Page::Add);
       else {
         strcpy(active, names[choice - 1]);
-        go(Page::Channel);
+        history.reset();
+        go(Page::TagReader);
       }
     }
   } else if (page == Page::Heat) {
@@ -513,6 +533,7 @@ void key(Key k, uint32_t now) {
       show(companionConnected ? "Disconnect to add" : "Channel table full");
       return;
     }
+    history.reset();
     strcpy(active, editor.text());
     editor.clear();
     go(Page::Channel);
@@ -550,8 +571,21 @@ void key(Key k, uint32_t now) {
         go(Page::EditLabel);
       }
     }
-  } else if ((page == Page::Inbox && inbox.size) || page == Page::Thread) {
-    if (page == Page::Thread) {
+  } else if ((page == Page::Inbox && inbox.size) || page == Page::Thread ||
+             page == Page::TagReader) {
+    if (page == Page::TagReader) {
+      if (!history.refresh(inbox, active, k)) {
+        go(Page::Tags);
+        show("Message expired");
+        return;
+      }
+      index = history.position;
+      if (!history.length) {
+        if (k == Key::Ok)
+          go(Page::Channel);
+        return;
+      }
+    } else if (page == Page::Thread) {
       if (!chats.refresh(inbox, k, true)) {
         chats.reset();
         go(Page::Chats);
@@ -572,7 +606,14 @@ void key(Key k, uint32_t now) {
       --pageOffset;
     if (k == Key::Ok) {
       if (!m.privateChat) {
+        char target[32];
+        snprintf(target, sizeof(target), "#miohere-tag-%s", m.tag);
+        if (findChannel(target, false) < 0) {
+          show("Channel changed");
+          return;
+        }
         strcpy(active, m.tag);
+        history.select(m);
         go(Page::Channel);
       } else {
         peerOrigin = page;
@@ -793,6 +834,16 @@ void render() {
       choice = 0;
     strcpy(displayedTag, choice ? names[choice - 1] : "");
     v.menu(tr("Tag channels"), entries, n + 1, choice);
+    // Reuse the four visible menu rows instead of reserving a buffer per slot.
+    unsigned first = choice + 1 - v.focus;
+    for (unsigned row = 1; row <= 4; ++row) {
+      unsigned item = first + row - 1;
+      if (!item || item > n)
+        continue;
+      unsigned unread = TagHistory::unread(inbox, entries[item]);
+      if (unread)
+        v.line(row, "%s (%u)", entries[item], unread);
+    }
     if (choice)
       v.line(0, "%s < %s", tr("Tag channels"), tr("Sound"));
     if (choice)
@@ -886,7 +937,26 @@ void render() {
       v.line(4, "%s", tr("< Label    > Key"));
       v.line(5, "%s", tr("OK Open    Back Exit"));
     }
-  } else if (page == Page::Inbox || page == Page::Thread) {
+  } else if (page == Page::Inbox || page == Page::Thread ||
+             page == Page::TagReader) {
+    const bool tag = page == Page::TagReader;
+    if (tag) {
+      if (!history.refresh(inbox, active)) {
+        go(Page::Tags);
+        show("Message expired");
+        v.line(0, "%s", status);
+        panel.paint(v.rows, v.focus, 0);
+        return;
+      }
+      if (!history.length) {
+        v.line(0, "#%s", active);
+        v.line(2, "%s", tr("No messages"));
+        v.line(5, "%s", tr("OK Write  Back Tags"));
+        panel.paint(v.rows, v.focus, 0);
+        return;
+      }
+      index = history.position;
+    }
     bool thread = page == Page::Thread;
     if (thread && !chats.refresh(inbox, Key::None, true)) {
       chats.reset();
@@ -898,9 +968,12 @@ void render() {
     }
     if (thread)
       index = chats.position();
-    v.line(0, "%s %u/%u UTC", tr(thread ? "Chats" : "Messages"),
-           thread ? chats.cursor + 1 : (inbox.size ? index + 1 : 0),
-           thread ? chats.length : inbox.size);
+    if (tag)
+      v.line(0, "%s %u/%u UTC", tr("Tag"), history.cursor + 1, history.length);
+    else
+      v.line(0, "%s %u/%u UTC", tr(thread ? "Chats" : "Messages"),
+             thread ? chats.cursor + 1 : (inbox.size ? index + 1 : 0),
+             thread ? chats.length : inbox.size);
     if (inbox.size) {
       auto &m = inbox.newest(index);
       if (m.privateChat) {
@@ -947,7 +1020,8 @@ void render() {
     v.line(5, "%s", tr("Up Emoji  OK Send"));
   if (status[0])
     v.line(5, "%s", status);
-  if (writing || page == Page::Thread || (page == Page::Inbox && inbox.size)) {
+  if (writing || page == Page::TagReader || page == Page::Thread ||
+      (page == Page::Inbox && inbox.size)) {
     const char *text = writing ? editor.text() : inbox.newest(index).body;
     unsigned cursor = writing ? editor.cursor() : ~0u;
     MessageLayout layout(text, cursor);

@@ -2,6 +2,7 @@
 #include "Feeds.h"
 #include "Heatmap.h"
 #include "Preferences.h"
+#include "TagHistory.h"
 #include "Threads.h"
 #include "Ui.h"
 #include <assert.h>
@@ -219,6 +220,45 @@ int main() {
     messages.push();
     messages.push();
     assert(!chats.refresh(messages));
+  }
+  {
+    Inbox<6> box;
+    TagHistory view;
+    assert(view.refresh(box, "trail") && !view.length);
+    auto push = [&](const char *tag, bool unread) -> Message & {
+      auto &m = box.push();
+      memcpy(m.tag, tag, strlen(tag) + 1);
+      m.unread = unread;
+      return m;
+    };
+    auto &old = push("trail", true);
+    push("trails", true);
+    uint8_t key[32] = {7};
+    auto &dm = box.push();
+    box.bindDirect(dm, key, "trail");
+    dm.unread = true;
+    push("trail", true);
+    assert(view.refresh(box, "trail") && view.cursor == 1 && view.length == 2 &&
+           view.position == 3);
+    assert(TagHistory::unread(box, "trail") == 2 &&
+           TagHistory::unread(box, "trails") == 1);
+    old.unread = false;
+    push("trail", true);
+    push("DM", true);
+    assert(view.refresh(box, "trail") && view.position == 5 &&
+           view.cursor == 2);
+    assert(TagHistory::unread(box, "trail") == 2 &&
+           TagHistory::unread(box, "DM") == 1);
+    assert(!view.refresh(box, "trails"));
+    assert(view.refresh(box, "trail", Key::Up) && view.position == 2);
+    assert(view.refresh(box, "trail", Key::Down) && view.position == 5);
+    push("ski", false);
+    assert(!view.refresh(box, "trail"));
+    view.reset();
+    assert(view.refresh(box, "ski") && view.position == 0 && view.length == 1);
+    view.reset();
+    assert(view.refresh(box, "trail") && view.position == 3);
+    assert(dm.unread);
   }
   Inbox<2> history;
   unsigned position = 0, offset = 0;
