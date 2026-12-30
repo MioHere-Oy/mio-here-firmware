@@ -124,6 +124,16 @@ Run scripts/build_handheld_avatars.py with the pinned NotoEmoji variable TTF
 and the App lib/domain/node_avatar.dart as arguments. The generator requires
 freetype-py and uharfbuzz, neither of which is used on the device.
 
+Shared monochrome shapes occupy one glyph slot each. Token offsets are
+16-bit and names share a byte-pair dictionary. Name lookup starts at
+every eighth record and expands a single name into a caller-owned 64-byte
+buffer with a bounded 16-byte stack. Long names use up to three display
+lines. For lossless verification add --reference .build/avatar-reference.bin
+to the generator command and pass that path to the compiled avatars.cpp
+test. It compares every decoded bitmap, English name, Finnish name and
+UTF-8 sequence in numeric order. The original unpacked catalog SHA-256 is
+05eca307ac979c6a872e1f30699e6fdf379ebf9ce4fb224515ed21562bd7e465.
+
 ## Offline publisher grants
 
 On a connected and authorized keyboard T9, open an already subscribed

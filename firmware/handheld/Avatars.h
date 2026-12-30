@@ -4,7 +4,8 @@
 namespace handheld {
 constexpr unsigned avatarCount = MIOHERE_NODE_AVATAR_COUNT;
 const uint8_t *avatarPicture(unsigned id);
-const char *avatarName(unsigned id, bool fi);
+using AvatarName = char[64];
+void avatarName(unsigned id, bool fi, AvatarName &out);
 const char *emojiToken(unsigned id);
 unsigned emojiAt(const char *text);
 struct AvatarPicker {

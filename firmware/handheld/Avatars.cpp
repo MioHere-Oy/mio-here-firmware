@@ -2,18 +2,40 @@
 namespace handheld {
 namespace {
 #include "AvatarData.inc"
-static_assert(sizeof(pictures) / sizeof(*pictures) == avatarCount);
-static_assert(sizeof(english) / sizeof(*english) == avatarCount);
-static_assert(sizeof(finnishNames) / sizeof(*finnishNames) == avatarCount);
+static_assert(sizeof(pictureIndex) / sizeof(*pictureIndex) == avatarCount);
+static_assert(sizeof(tokensIndex) / sizeof(*tokensIndex) == avatarCount);
+static_assert(sizeof(packedNamesIndex) / sizeof(*packedNamesIndex) ==
+              (2 * avatarCount + 7) / 8);
 } // namespace
 const uint8_t *avatarPicture(unsigned id) {
-  return pictures[id < avatarCount ? id : 0];
+  return pictures[pictureIndex[id < avatarCount ? id : 0]];
 }
-const char *avatarName(unsigned id, bool fi) {
-  return (fi ? finnishNames : english)[id < avatarCount ? id : 0];
+void avatarName(unsigned id, bool fi, AvatarName &out) {
+  unsigned slot = (id < avatarCount ? id : 0) + (fi ? avatarCount : 0);
+  auto p = packedNames + packedNamesIndex[slot / 8];
+  for (unsigned skip = slot % 8; skip; --skip)
+    while (*p++) {
+    }
+  uint8_t stack[16];
+  unsigned used = 0, n = 0;
+  while ((*p || used) && n + 1 < sizeof(out)) {
+    unsigned token = used ? stack[--used] : *p++;
+    if (token < sizeof(nameAlphabet)) {
+      out[n++] = char(nameAlphabet[token]);
+    } else {
+      unsigned at = (token - sizeof(nameAlphabet)) * 2;
+      if (at + 1 >= sizeof(namePairs) || used + 2 > sizeof(stack))
+        break;
+      stack[used++] = namePairs[at + 1];
+      stack[used++] = namePairs[at];
+    }
+  }
+  out[n] = 0;
 }
 const char *emojiToken(unsigned id) {
-  return id < avatarCount ? tokens[id] : "";
+  return id < avatarCount
+             ? reinterpret_cast<const char *>(tokens + tokensIndex[id])
+             : "";
 }
 unsigned emojiAt(const char *text) {
   if (!*text)
@@ -26,7 +48,7 @@ unsigned emojiAt(const char *text) {
     unsigned lo = first, hi = last;
     while (lo < hi) {
       unsigned mid = (lo + hi) / 2;
-      if (uint8_t(tokens[ordered[mid]][pos]) < byte)
+      if (uint8_t(emojiToken(ordered[mid])[pos]) < byte)
         lo = mid + 1;
       else
         hi = mid;
@@ -35,13 +57,13 @@ unsigned emojiAt(const char *text) {
     hi = last;
     while (lo < hi) {
       unsigned mid = (lo + hi) / 2;
-      if (uint8_t(tokens[ordered[mid]][pos]) <= byte)
+      if (uint8_t(emojiToken(ordered[mid])[pos]) <= byte)
         lo = mid + 1;
       else
         hi = mid;
     }
     last = lo;
-    if (first < last && !tokens[ordered[first]][pos + 1])
+    if (first < last && !emojiToken(ordered[first])[pos + 1])
       result = ordered[first++];
   }
   return result;

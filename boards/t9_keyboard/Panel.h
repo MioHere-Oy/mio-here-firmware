@@ -257,21 +257,26 @@ public:
       return;
     oled.clearBuffer();
     char title[rowBytes];
+    AvatarName label;
+    avatarName(id, fi, label);
+    const unsigned lines = (glyphs(label) + 20) / 21;
     snprintf(title, sizeof(title), "%s %u/%u", fi ? "Kuvake" : "Avatar", id,
              avatarCount - 1);
-    oled.drawUTF8(1, 9, title);
+    oled.drawUTF8(1, 9, *status ? status : title);
     for (int i = -2; i <= 2; ++i) {
       unsigned n = (int(id) + int(avatarCount) + i) % int(avatarCount);
       int x = 56 + 24 * i;
-      oled.drawXBMP(x, 17, 16, 16, avatarPicture(n));
+      oled.drawXBMP(x, 14, 16, 16, avatarPicture(n));
     }
-    oled.drawFrame(53, 14, 22, 22);
-    slice(title, avatarName(id, fi), 0, 21);
-    oled.drawUTF8(1, 48, title);
-    oled.drawUTF8(1, 61,
-                  *status ? status
-                  : fi    ? "*# Ryhmä  OK Valitse"
-                          : "*# Group   OK Select");
+    oled.drawFrame(53, 11, 22, 22);
+    for (unsigned line = 0; line < lines; ++line) {
+      slice(title, label, line * 21, 21);
+      int x = (128 - 6 * int(glyphs(title))) / 2;
+      oled.drawUTF8(x, 41 + 10 * line, title);
+    }
+    if (lines < 3)
+      oled.drawUTF8(1, 61,
+                    fi ? "*# Ryhmä  OK Valitse" : "*# Group   OK Select");
     present();
   }
   void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0) {
