@@ -1,3 +1,4 @@
+#include "AreaReceiver.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
 #include "KeyboardHooks.h"
@@ -29,6 +30,8 @@ Editor editor;
 Preferences prefs;
 Feeds feeds;
 Heatmap heat;
+AreaReceiver gps;
+bool previewShown = false;
 constexpr unsigned zooms[] = {1, 5, 10, 20};
 LocalRecord localRecord;
 bool storeReady = false, finnish = false;
@@ -56,6 +59,9 @@ enum class Page {
   CustomReason,
   Unignore,
   Heat,
+  AreaSetup,
+  AreaWait,
+  Withdraw,
   Feeds,
   FeedDetail,
   ImportKey,
@@ -232,10 +238,11 @@ void send(bool dm) {
     go(Page::TagReader);
   }
 }
-constexpr const char *home[] = {
-    "Tag channels", "Messages",     "Heard nodes", "Discovery", "Radio details",
-    "Routing",      "Signed feeds", "Language",    "Alerts",    "Ignored nodes",
-    "Avatar",       "Contacts",     "Chats"};
+constexpr const char *home[] = {"Tag channels",  "Messages",      "Heard nodes",
+                                "Discovery",     "Radio details", "Routing",
+                                "Signed feeds",  "Language",      "Alerts",
+                                "Ignored nodes", "Avatar",        "Contacts",
+                                "Chats",         "Withdraw area"};
 constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
@@ -259,10 +266,23 @@ void adjust(int step) {
     break;
   }
 }
+bool mayLocate() {
+  if (!storeReady || companionConnected || !discovery ||
+      !prefs.shares(active) || !miohere_issuance_ready())
+    return false;
+  char name[32];
+  snprintf(name, sizeof(name), "#miohere-tag-%s", active);
+  return findChannel(name, false) >= 0;
+}
 void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::AreaWait || page == Page::AreaSetup) {
+      gps.cancel();
+      go(Page::Heat);
+      return;
+    }
     if (page == Page::Sender) {
       for (unsigned i = 0; i < inbox.size; i++) {
         if (inbox.newest(i).serial != senderSerial)
@@ -346,7 +366,7 @@ void key(Key k, uint32_t now) {
           Page::Tags,       Page::Inbox,    Page::Nodes,  Page::Home,
           Page::Device,     Page::Settings, Page::Feeds,  Page::Home,
           Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList,
-          Page::Chats};
+          Page::Chats,      Page::Withdraw};
       static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
                     "Home menu mapping");
       if (choice == 7) {
@@ -522,7 +542,76 @@ void key(Key k, uint32_t now) {
         go(Page::TagReader);
       }
     }
+  } else if (page == Page::Withdraw && k == Key::Ok) {
+    if (companionConnected) {
+      show("Disconnect to edit");
+      return;
+    }
+    uint8_t packet[17]{};
+    header(packet, 5);
+    if (!transmit(discoveryName, packet, sizeof(packet))) {
+      show("Send failed. Retry");
+      return;
+    }
+    go(Page::Home);
+    show("Withdrawal queued");
+  } else if (page == Page::AreaSetup) {
+    if (k == Key::Right && choice < 3)
+      ++choice;
+    if (k == Key::Left && choice)
+      --choice;
+    if (k != Key::Ok)
+      return;
+    if (companionConnected) {
+      show("Disconnect to edit");
+      return;
+    }
+    if (!discovery) {
+      show("Enable discovery");
+      return;
+    }
+    if (!prefs.shares(active)) {
+      show("Share Tag first");
+      return;
+    }
+    if (!mayLocate()) {
+      show("Check auth / time");
+      return;
+    }
+    previewShown = false;
+    gps.begin(choice, now);
+    page = Page::AreaWait;
+  } else if (page == Page::AreaWait) {
+    if (k != Key::Ok || !previewShown || gps.fix.state != AreaFix::Preview)
+      return;
+    if (!mayLocate()) {
+      gps.cancel();
+      go(Page::AreaSetup);
+      show("Sharing cancelled");
+      return;
+    }
+    uint8_t packet[40]{};
+    auto size = gps.fix.encode(packet, active, now);
+    if (!size) {
+      gps.cancel();
+      go(Page::AreaSetup);
+      show("Fix expired");
+      return;
+    }
+    header(packet, 5);
+    if (!transmit(discoveryName, packet, size)) {
+      show("Send failed. Retry");
+      return;
+    }
+    gps.cancel();
+    go(Page::Tags);
+    show("Area queued");
   } else if (page == Page::Heat) {
+    if (k == Key::Ok) {
+      go(Page::AreaSetup);
+      choice = 1;
+      return;
+    }
     if (k == Key::Right && choice < 3)
       ++choice;
     if (k == Key::Left && choice)
@@ -786,7 +875,7 @@ void render() {
     if (privateUnread) {
       snprintf(chatBadge, sizeof(chatBadge), "%s (%u)", tr("Chats"),
                privateUnread);
-      items[homeCount - 1] = chatBadge;
+      items[12] = chatBadge;
     }
     items[7] = finnish ? "Kieli: Suomi" : "Language: English";
     v.menu("MioHere T9", items, homeCount, choice);
@@ -894,12 +983,35 @@ void render() {
       v.line(5, "%s >%s DEL",
              prefs.shares(names[choice - 1]) ? tr("* Unshare") : tr("* Share"),
              tr("Map"));
+  } else if (page == Page::Withdraw) {
+    v.line(0, "%s", tr("Withdraw area"));
+    v.line(1, "%s", tr("All radio Tags"));
+    v.line(2, "%s", tr("No GPS needed"));
+    v.line(3, "%s", tr("Delivery may fail"));
+    v.line(5, "%s", tr("OK Remove  Back No"));
+  } else if (page == Page::AreaWait || page == Page::AreaSetup) {
+    v.line(0, "#%s", active);
+    v.line(1, "%s", tr("Approximate only"));
+    v.line(2, "%s %u km %s", page == Page::AreaSetup ? "<" : "", zooms[choice],
+           page == Page::AreaSetup ? ">" : "");
+    v.line(3, "%s", tr("One public area"));
+    if (page == Page::AreaSetup) {
+      v.line(4, "%s", tr("GPS off by default"));
+      v.line(5, "%s", tr("OK Locate  Back Exit"));
+    } else if (gps.fix.state == AreaFix::Preview) {
+      v.line(4, "%s", tr("Share once?"));
+      v.line(5, "%s", tr("OK Send  Back Cancel"));
+      previewShown = true;
+    } else {
+      v.line(4, "%s", tr("Finding GPS fix"));
+      v.line(5, "%s", tr("Back Cancel"));
+    }
   } else if (page == Page::Heat) {
     uint8_t grid[4][20]{};
     auto count =
         heat.project(active, rtc_clock.getCurrentTime(), zooms[choice], grid);
     v.line(0, "#%s", active);
-    v.line(5, "<%ukm> %u %s", zooms[choice], count, tr("in view"));
+    v.line(5, "<%ukm> %u %s", zooms[choice], count, tr("OK Area"));
     if (count) {
       panel.density(v.rows, grid);
       return;
@@ -1166,7 +1278,7 @@ void direct(const uint8_t *key, const char *text) {
   dirty = true;
 }
 void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
-             const uint8_t *packetId) {
+             const uint8_t *packetId, uint32_t sentAt) {
   if (size < 16 || memcmp(data, "IH\1", 3))
     return;
   if (data[3] == 3) {
@@ -1211,7 +1323,7 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
   if (prefs.ignores(data + 4))
     return;
   if (data[3] == 5) {
-    if (heat.observe(data, size, rtc_clock.getCurrentTime()))
+    if (heat.observe(data, size, rtc_clock.getCurrentTime(), sentAt))
       dirty = true;
     return;
   }
@@ -1256,6 +1368,22 @@ void tick(MyMesh &radio, bool connected) {
       show("Storage error");
   }
   uint32_t now = millis();
+  if (page == Page::AreaWait) {
+    const auto before = gps.fix.state;
+    if (companionConnected || !miohere_issuance_ready()) {
+      gps.cancel();
+      go(Page::AreaSetup);
+      show("Sharing cancelled");
+    } else {
+      gps.poll(now);
+      if (gps.fix.state != before)
+        dirty = true;
+      if (gps.fix.state == AreaFix::Idle) {
+        go(Page::AreaSetup);
+        show(before == AreaFix::Seeking ? "No GPS fix" : "Fix expired");
+      }
+    }
+  }
   auto k = panel.poll(now);
   const auto action = screenTimer.update(now, k);
   if (action == ScreenTimer::Sleep)

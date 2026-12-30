@@ -129,11 +129,36 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-Standalone GPS time, offline basemap and outbound heatmap contribution, independent issuer endorsement verification,
+GPS does not set the clock. The offline basemap, independent issuer endorsement verification,
 and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
+
+## One-shot coarse area
+
+With a valid issued radio and synchronized clock, disconnect the phone,
+enable Discovery and mark a Tag with star. Open its map with Right, press
+OK and choose 1, 5 (default), 10 or 20 km using Left/Right. These values
+describe nominal cell sizes, not guaranteed distances from a cell centre.
+OK starts GPS acquisition for at most two minutes. A valid GPGGA or GNGGA
+fix is quantized immediately and powers down the receiver. Only an additional
+OK within one minute queues one cell for that Tag. Back cancels. No automatic
+renewal, raw coordinates on the radio link, persistent fix or GPS clock update.
+A phone connection or loss of authorization cancels the operation.
+
+Withdraw area on Home queues a radio-wide withdrawal without GPS, independent
+of current discovery settings. It applies to the same identity's previous
+area across Tags. Delivery is best effort and the phone can later contribute
+again if enabled. T9 orders updates by authenticated packet time before
+sequence and prioritizes withdrawal on same-second conflicts. Received cells
+expire locally after 15 minutes. This cannot erase copies retained elsewhere.
+
+Board assumptions pending physical validation: P1.02 high enables Q5/Q3,
+U3 TXD feeds P0.15 and the receiver emits NMEA at 9600 baud. Check UART
+polarity, power-down current, cold start, cancellation, RF delivery and
+withdrawal on hardware before release. Compile tests/handheld/area.cpp with
+C++17 and firmware/handheld on the include path for the parser and grid tests.
 
 ## Tag reading
 

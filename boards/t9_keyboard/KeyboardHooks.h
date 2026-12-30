@@ -7,7 +7,7 @@ void tick(MyMesh &, bool companionConnected);
 bool listening();
 uint8_t importGrant(const uint8_t *, size_t);
 void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
-             const uint8_t *packetId);
+             const uint8_t *packetId, uint32_t sentAt);
 void direct(const uint8_t *key, const char *text);
 void ack(uint32_t code);
 } // namespace handheld

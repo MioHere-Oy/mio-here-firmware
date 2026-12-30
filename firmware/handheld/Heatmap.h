@@ -28,7 +28,7 @@ struct Area {
 class Heatmap {
   struct Item {
     uint8_t id[8];
-    uint32_t seq, received;
+    uint32_t seq, received, sent;
     Area area;
     char names[4][17];
     bool used, active;
@@ -48,12 +48,14 @@ class Heatmap {
   }
 
 public:
-  bool observe(const uint8_t *data, size_t size, uint32_t now) {
+  bool observe(const uint8_t *data, size_t size, uint32_t now,
+               uint32_t sentAt = 0) {
     if (size < 17 || memcmp(data, "IH\1\5", 4) || data[16] > 1)
       return false;
     Item next{};
     next.active = data[16];
     next.received = now;
+    next.sent = sentAt;
     next.used = true;
     memcpy(next.id, data + 4, 8);
     memcpy(&next.seq, data + 12, 4);
@@ -82,7 +84,12 @@ public:
     Item *dest = &entries[0];
     for (auto &e : entries) {
       if (fresh(e, now) && !memcmp(e.id, next.id, 8)) {
-        if (e.seq >= next.seq)
+        // A phone and a standalone keyboard have independent sequence counters.
+        // Prefer authenticated send time. A same-second withdrawal wins.
+        if (e.sent > next.sent ||
+            (e.sent == next.sent &&
+             (e.active != next.active && next.sent ? next.active
+                                                   : e.seq >= next.seq)))
           return false;
         dest = &e;
         break;

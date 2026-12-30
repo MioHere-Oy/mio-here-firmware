@@ -41,7 +41,8 @@ anchor = '  uint8_t channel_idx = private_payload ? private_slot : findChannelId
 replace_once(anchor, anchor + """
   if (handheld::listening())
     handheld::receive(channel_idx, data, data_len, pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xff,
-                      private_payload ? decoded.packet_id.data() : nullptr);
+                      private_payload ? decoded.packet_id.data() : nullptr,
+                      private_payload ? decoded.sent_at : 0);
   if (!miohere_companion_accepting()) return;""")
 anchor = 'if (txt_type != TXT_TYPE_PLAIN || !miohere_issuance_ready() || !miohere_companion_accepting()) return;'
 replace_once(anchor, """if (txt_type != TXT_TYPE_PLAIN || !miohere_issuance_ready()) return;
