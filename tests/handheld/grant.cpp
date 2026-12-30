@@ -59,7 +59,7 @@ int main(int argc, char **argv) {
   assert(!feeds.accept(announcement, length, now, check));
   announcement[29] ^= 1;
   assert(feeds.accept(announcement, length, now, check));
-  assert(!strcmp(feeds.sources[0].text, "Subscribed update"));
+  assert(!strcmp(feeds.sources[0].news.at(0).text, "Subscribed update"));
   assert(!feeds.accept(announcement, length, now, check));
   puts("App grant and bulletin validated; rejected tamper, truncation, expiry "
        "and replay.");

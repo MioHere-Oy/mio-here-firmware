@@ -55,6 +55,16 @@ Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw
 signer is not an institution endorsement. Removing one requires confirmation.
 Local feed keys, ignored IDs and sharing choices use a separate internal FS file.
 
+Each publisher has four volatile bulletin slots. The home and feed menus
+count unread items. OK opens the oldest retained unread item or the newest
+read item. Up/down browse the selected publisher. Plain text fits four
+lines of 18 characters. Left/right page through mixed emoji text. Reaching
+the final page marks the item read. The UTC time is local receipt time.
+OK opens the full signer key and Back returns to the item. If a new bulletin
+evicts the currently viewed item, the reader returns to the feed list.
+Unsubscribing removes that key's retained bulletins. Neither bulletin bodies
+nor the sequence high-water mark persist across power loss.
+
 ## Avatars and inline emoji
 
 Avatar opens the 1,849-entry emoji selector plus the default ID 0.

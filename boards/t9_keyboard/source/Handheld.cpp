@@ -29,6 +29,7 @@ RecentPackets recent;
 Editor editor;
 Preferences prefs;
 Feeds feeds;
+BulletinCursor bulletin;
 Heatmap heat;
 AreaReceiver gps;
 bool previewShown = false;
@@ -64,6 +65,7 @@ enum class Page {
   Withdraw,
   Feeds,
   FeedDetail,
+  FeedKey,
   ImportKey,
   Unfollow,
   Tags,
@@ -343,8 +345,14 @@ void key(Key k, uint32_t now) {
       go(Page::Feeds);
       return;
     }
+    if (page == Page::FeedKey) {
+      page = Page::FeedDetail;
+      return;
+    }
     if (page == Page::FeedDetail || page == Page::Unfollow) {
-      go(Page::Feeds);
+      page = Page::Feeds;
+      choice = index + 1;
+      pageOffset = 0;
       return;
     }
     if (page == Page::PublicKey || page == Page::EditLabel ||
@@ -466,6 +474,7 @@ void key(Key k, uint32_t now) {
     } else if (choice && (k == Key::Ok || k == Key::Del)) {
       index = choice - 1;
       pageOffset = 0;
+      bulletin = BulletinCursor{};
       page = k == Key::Del ? Page::Unfollow : Page::FeedDetail;
     }
   } else if (page == Page::ImportKey) {
@@ -484,19 +493,42 @@ void key(Key k, uint32_t now) {
     }
     editor.clear();
     go(Page::Feeds);
+  } else if (page == Page::FeedKey) {
+    if (k == Key::Left || k == Key::Ok)
+      page = Page::FeedDetail;
   } else if (page == Page::FeedDetail) {
-    if (k == Key::Right)
-      pageOffset = 1;
-    if (k == Key::Left)
-      pageOffset = 0;
-  } else if (page == Page::Unfollow && k == Key::Ok) {
-    static Feeds before;
-    before = feeds;
-    feeds.remove(index);
-    if (!persist()) {
-      feeds = before;
+    auto &news = feeds.sources[index].news;
+    if (!bulletin.refresh(news)) {
+      page = Page::Feeds;
+      choice = index + 1;
+      show("Message expired");
       return;
     }
+    if (k == Key::Ok) {
+      page = Page::FeedKey;
+      return;
+    }
+    if (k == Key::Left && pageOffset)
+      --pageOffset;
+    if (k == Key::Right) {
+      if (news.size()) {
+        MessageLayout layout(news.at(bulletin.position).text);
+        if (layout.mixed && pageOffset + 1 < layout.pages) {
+          ++pageOffset;
+          return;
+        }
+      }
+      page = Page::FeedKey;
+    }
+    if (news.size() && (k == Key::Up || k == Key::Down)) {
+      unsigned at = bulletin.position;
+      move(at, news.size(), k);
+      bulletin.select(news, at);
+      pageOffset = 0;
+    }
+  } else if (page == Page::Unfollow && k == Key::Ok) {
+    if (!feeds.unsubscribe(index, []() { return persist(); }))
+      return;
     go(Page::Feeds);
   } else if (page == Page::Tags) {
     char names[MAX_GROUP_CHANNELS][17];
@@ -865,6 +897,15 @@ void render() {
       snprintf(badge, sizeof(badge), "%s (%u)", tr("Messages"), inbox.unread());
       items[1] = badge;
     }
+    unsigned newsCount = 0;
+    for (unsigned i = 0; i < feeds.count; ++i)
+      newsCount += feeds.sources[i].news.unread();
+    char newsBadge[rowBytes];
+    if (newsCount) {
+      snprintf(newsBadge, sizeof(newsBadge), "%s (%u)", tr("Signed feeds"),
+               newsCount);
+      items[6] = newsBadge;
+    }
     unsigned privateUnread = 0;
     for (unsigned i = 0; i < inbox.size; ++i) {
       auto &msg = inbox.newest(i);
@@ -925,10 +966,17 @@ void render() {
     const char *items[9] = {tr("Add signing key")};
     for (unsigned i = 0; i < feeds.count; ++i) {
       auto &feed = feeds.sources[i];
-      snprintf(labels[i], 22, "%02X%02X..%02X%02X %s", feed.key[0], feed.key[1],
-               feed.key[30], feed.key[31], feed.seen ? tr("News") : "");
+      unsigned unread = feed.news.unread();
+      char label[rowBytes]{};
       if (feed.grant.delegated)
-        slice(labels[i], feed.grant.label, 0, 21);
+        slice(label, feed.grant.label, 0, unread ? 17 : 21);
+      else
+        snprintf(label, sizeof(label), "%02X%02X..%02X%02X", feed.key[0],
+                 feed.key[1], feed.key[30], feed.key[31]);
+      if (unread)
+        snprintf(labels[i], rowBytes, "(%u) %.34s", unread, label);
+      else
+        memcpy(labels[i], label, rowBytes);
       items[i + 1] = labels[i];
     }
     v.menu(tr("Signed feeds"), items, feeds.count + 1, choice);
@@ -938,25 +986,54 @@ void render() {
     v.compose(editor, tr("Ed25519 key (hex)"), 64);
   } else if (page == Page::Unfollow) {
     v.line(0, tr("Remove signing key?"));
+    const auto &src = feeds.sources[index];
+    if (src.grant.delegated) {
+      slice(v.rows[1], src.grant.label, 0, 21);
+      slice(v.rows[2], src.grant.label, 21, 21);
+    }
+    v.line(3, "%02X%02X..%02X%02X", src.key[0], src.key[1], src.key[30],
+           src.key[31]);
+    v.line(4, "%s %u", tr("Unread"), src.news.unread());
     v.line(5, tr("OK Remove  Back No"));
+  } else if (page == Page::FeedKey) {
+    auto &feed = feeds.sources[index];
+    v.line(0, tr(feed.grant.delegated ? "Delegated signer"
+                                      : "Imported public key"));
+    for (unsigned i = 0; i < 32; ++i)
+      snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
+    v.line(5, tr("< News"));
   } else if (page == Page::FeedDetail) {
     auto &feed = feeds.sources[index];
-    if (pageOffset) {
-      v.line(0, tr(feed.grant.delegated ? "Delegated signer"
-                                        : "Imported public key"));
-      for (unsigned i = 0; i < 32; ++i)
-        snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
-      v.line(5, tr("< News"));
-    } else {
-      v.line(0, !feed.grant.permits(rtc_clock.getCurrentTime(),
-                                    rtc_clock.getCurrentTime())
-                    ? tr("Grant expired")
-                : feed.seen ? tr("Signature verified")
-                            : tr("No signed news"));
+    auto &news = feed.news;
+    auto now = rtc_clock.getCurrentTime();
+    v.line(0, "%s",
+           tr(!feed.grant.permits(now, now) ? "Grant expired"
+              : news.size()                 ? "Signature verified"
+                                            : "No signed news"));
+    if (!bulletin.refresh(news)) {
+      page = Page::Feeds;
+      choice = index + 1;
+      v.line(0, "%s", tr("Message expired"));
+    } else if (news.size()) {
+      auto &item = news.at(bulletin.position);
+      unsigned minutes = item.received / 60;
+      MessageLayout layout(item.text);
+      if (layout.mixed) {
+        v.line(1, "%u/%u %02u:%02u UTC", bulletin.position + 1, news.size(),
+               minutes / 60 % 24, minutes % 60);
+        v.line(5, "< %u/%u >  OK %s", pageOffset + 1, layout.pages, tr("Key"));
+        if (pageOffset + 1 == layout.pages)
+          item.unread = false;
+        panel.mixedText(v.rows, item.text, ~0u, pageOffset, false);
+        return;
+      }
       for (unsigned i = 0; i < 4; ++i)
-        slice(v.rows[i + 1], feed.text, i * 18, 18);
+        slice(v.rows[i + 1], item.text, i * 18, 18);
+      v.line(5, "%u/%u %02u:%02u UTC >%s", bulletin.position + 1, news.size(),
+             minutes / 60 % 24, minutes % 60, tr("Key"));
+      item.unread = false;
+    } else
       v.line(5, tr("> Imported key"));
-    }
   } else if (page == Page::Tags) {
     char names[MAX_GROUP_CHANNELS][17];
     auto n = tags(names);

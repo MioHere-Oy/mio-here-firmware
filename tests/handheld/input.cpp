@@ -80,12 +80,48 @@ int main() {
   packet[24] = 7;
   auto deny = [](auto...) { return false; };
   auto accept = [](auto...) { return true; };
-  assert(!feeds.accept(packet, 94, 100, deny) && !feeds.sources[0].seen);
+  assert(!feeds.accept(packet, 94, 100, deny) && !feeds.sources[0].news.size());
   assert(!feeds.accept(packet, 93, 100, accept));
   assert(feeds.accept(packet, 94, 100, accept));
-  assert(!strcmp(feeds.sources[0].text, "X"));
+  assert(!strcmp(feeds.sources[0].news.at(0).text, "X"));
   assert(!feeds.accept(packet, 94, 100, accept));
+  auto &news = feeds.sources[0].news;
+  BulletinCursor cursor;
+  assert(news.unread() == 1 && cursor.refresh(news) && cursor.sequence == 7);
+  for (unsigned i = 8; i <= 10; i++) {
+    packet[24] = i;
+    packet[29] = 'a' + i;
+    assert(feeds.accept(packet, 94, 101 + i, accept));
+  }
+  assert(cursor.refresh(news) && cursor.position == 3 && news.unread() == 4);
+  news.at(cursor.position).unread = false;
+  BulletinCursor another;
+  assert(another.refresh(news) && another.sequence == 8);
+  packet[24] = 11;
+  assert(!feeds.accept(packet, 94, 200, deny) && cursor.refresh(news));
+  assert(feeds.accept(packet, 94, 200, accept) && !cursor.refresh(news));
+  assert(news.unread() == 4 && news.at(0).received == 200);
+  assert(another.refresh(news) && another.position == 3);
+  packet[24] = 10;
+  assert(!feeds.accept(packet, 94, 201, accept) && news.size() == 4);
+  uint8_t full[165] = {'I', 'H', 1, 3};
+  full[24] = 12;
+  full[28] = 72;
+  memset(full + 29, 'z', 72);
+  assert(feeds.accept(full, 165, 202, accept));
+  assert(strlen(news.at(0).text) == 72);
+  assert(feeds.add(
+      "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"));
+  auto failSave = []() { return false; };
+  assert(!feeds.unsubscribe(0, failSave));
+  assert(feeds.count == 2 && news.size() == 4 && news.at(0).seq == 12 &&
+         feeds.sources[1].key[0] == 255);
+  assert(!feeds.unsubscribe(1, failSave) && feeds.sources[1].key[0] == 255);
+  assert(feeds.unsubscribe(0, []() { return true; }));
+  assert(feeds.count == 1 && feeds.sources[0].key[0] == 255 &&
+         !feeds.sources[1].news.size());
   feeds.remove(0);
+  assert(news.size() == 0 && !news.unread());
   assert(!feeds.count && !feeds.accept(packet, 94, 100, accept));
   Heatmap map;
   uint8_t grid[4][20]{};
