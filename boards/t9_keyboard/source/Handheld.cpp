@@ -4,6 +4,7 @@
 #include "Discovery.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
+#include "HomeMenu.h"
 #include "KeyboardHooks.h"
 #include "LocalStore.h"
 #include "MioHereBusinessSettings.h"
@@ -67,50 +68,7 @@ void notifyLocal(bool enabled) {
 const char *tr(const char *text) { return translate(finnish, text); }
 constexpr char feedName[] = "#miohere-announcements";
 BusinessMenu advanced;
-enum class Page {
-  Home,
-  Avatar,
-  Emoji,
-  AlertsMenu,
-  TagAlerts,
-  Ignored,
-  Reason,
-  CustomReason,
-  Unignore,
-  Heat,
-  MapView,
-  EraseMap,
-  AreaSetup,
-  AreaWait,
-  Withdraw,
-  Feeds,
-  Directory,
-  Subscribe,
-  FeedDetail,
-  FeedKey,
-  ImportKey,
-  Unfollow,
-  Tags,
-  Remove,
-  Add,
-  TagReader,
-  Channel,
-  Inbox,
-  Chats,
-  Thread,
-  Nodes,
-  Sender,
-  ReportConsent,
-  ReportWait,
-  ContactsList,
-  EditLabel,
-  RemoveContact,
-  PublicKey,
-  Direct,
-  Device,
-  CheckKeys,
-  Settings
-};
+HomeMenu home;
 Page page = Page::Home;
 unsigned choice, index, pageOffset;
 uint32_t refreshAt, nextAdvert;
@@ -301,12 +259,6 @@ void send(bool dm) {
     go(Page::TagReader);
   }
 }
-constexpr const char *home[] = {
-    "Tag channels",  "Messages",      "Heard nodes",  "Discovery",
-    "Radio details", "Advanced",      "Signed feeds", "Language",
-    "Alerts",        "Ignored nodes", "Avatar",       "Contacts",
-    "Chats",         "Withdraw area", "Offline map",  "Key test"};
-constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 bool mayLocate() {
   if (!storeReady || companionConnected || !discovery ||
       !prefs.shares(active) || !miohere_issuance_ready())
@@ -327,7 +279,7 @@ void key(Key k, uint32_t now) {
   }
   if (k == Key::HoldDel)
     k = Key::Back;
-  if (k == Key::Back && page != Page::Settings) {
+  if (k == Key::Back && page != Page::Settings && page != Page::Home) {
     if (page == Page::AreaWait || page == Page::AreaSetup) {
       gps.cancel();
       go(Page::Heat);
@@ -435,16 +387,9 @@ void key(Key k, uint32_t now) {
     return;
   }
   if (page == Page::Home) {
-    move(choice, homeCount, k);
-    if (k == Key::Ok) {
-      constexpr Page targets[] = {
-          Page::Tags,       Page::Inbox,    Page::Nodes,   Page::Home,
-          Page::Device,     Page::Settings, Page::Feeds,   Page::Home,
-          Page::AlertsMenu, Page::Ignored,  Page::Avatar,  Page::ContactsList,
-          Page::Chats,      Page::Withdraw, Page::MapView, Page::CheckKeys};
-      static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
-                    "Home menu mapping");
-      if (choice == 7) {
+    if (home.press(k)) {
+      const auto &item = home.entry();
+      if (item.action == HomeMenu::Action::Language) {
         finnish = !finnish;
         if (persist())
           show("Language saved");
@@ -454,7 +399,7 @@ void key(Key k, uint32_t now) {
         }
         return;
       }
-      if (choice == 3) {
+      if (item.action == HomeMenu::Action::Discovery) {
         if (companionConnected) {
           show("Use App discovery");
           return;
@@ -480,17 +425,17 @@ void key(Key k, uint32_t now) {
         nextAdvert = now;
         show("Discovery on");
       } else {
-        if (choice == 5)
+        if (item.page == Page::Settings)
           advanced = BusinessMenu{};
-        if (choice == 10)
+        if (item.page == Page::Avatar)
           picker = {localRecord.avatarId(), false};
-        if (targets[choice] == Page::Chats)
+        if (item.page == Page::Chats)
           chats.reset();
-        if (targets[choice] == Page::MapView)
+        if (item.page == Page::MapView)
           overlay = false;
-        if (targets[choice] == Page::CheckKeys)
+        if (item.page == Page::CheckKeys)
           keyCheck = KeyCheck{};
-        go(targets[choice]);
+        go(item.page);
       }
     }
   } else if (page == Page::Emoji) {
@@ -1116,42 +1061,20 @@ void render() {
   View v;
   v.finnish = finnish;
   if (page == Page::Home) {
-    const char *items[homeCount];
-    for (unsigned i = 0; i < homeCount; ++i)
-      items[i] = tr(home[i]);
-    char badge[rowBytes];
-    if (inbox.unread()) {
-      snprintf(badge, sizeof(badge), "%s (%u)", tr("Messages"), inbox.unread());
-      items[1] = badge;
-    }
-    unsigned newsCount = 0;
+    unsigned news = 0, unread = 0, privateUnread = 0;
     for (unsigned i = 0; i < feeds.count; ++i)
-      newsCount += feeds.sources[i].news.unread();
-    char newsBadge[rowBytes];
-    if (newsCount) {
-      snprintf(newsBadge, sizeof(newsBadge), "%s (%u)", tr("Signed feeds"),
-               newsCount);
-      items[6] = newsBadge;
-    }
-    unsigned privateUnread = 0;
+      news += feeds.sources[i].news.unread();
     for (unsigned i = 0; i < inbox.size; ++i) {
-      auto &msg = inbox.newest(i);
-      if (msg.privateChat && msg.unread)
-        ++privateUnread;
+      const auto &m = inbox.newest(i);
+      if (m.unread) {
+        ++unread;
+        if (m.privateChat)
+          ++privateUnread;
+      }
     }
-    char chatBadge[rowBytes];
-    if (privateUnread) {
-      snprintf(chatBadge, sizeof(chatBadge), "%s (%u)", tr("Chats"),
-               privateUnread);
-      items[12] = chatBadge;
-    }
-    items[7] = finnish ? "Kieli: Suomi" : "Language: English";
-    v.menu("MioHere T9", items, homeCount, choice);
-    v.line(5, "%s  D:%s",
-           miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
-           discovery ? tr("on") : tr("off"));
-    if (!panel.physicalBack() && (elapsedMs() / 4000) % 2)
-      v.line(5, "%s", tr("Hold DEL to go back"));
+    home.paint(v, {unread, privateUnread, news, discovery, companionConnected,
+                   miohere_issuance_ready(),
+                   !panel.physicalBack() && bool((elapsedMs() / 4000) % 2)});
   } else if (page == Page::CheckKeys) {
     char progress[20];
     keyCheck.progress(progress);

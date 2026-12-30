@@ -9,9 +9,9 @@ static void press(Key k = Key::None, unsigned elapsed = 100) {
 }
 static void navigate(unsigned item) {
   assert(page == Page::Home);
-  for (unsigned i = 0; i < homeCount && choice != item; ++i)
+  for (unsigned i = 0; i < HomeMenu::count && home.position() != item; ++i)
     press(Key::Down);
-  assert(choice == item);
+  assert(home.position() == item);
   press(Key::Ok);
 }
 static void run() {
@@ -20,6 +20,18 @@ static void run() {
   device.self_id.pub_key[0] = 45;
   press();
   assert(page == Page::Home && !discovery);
+  press(Key::D3);
+  assert(!discovery && !device.count && page == Page::Home);
+  press(Key::Down);
+  press(Key::Down);
+  assert(home.entry().page == Page::Withdraw && !device.count);
+  press(Key::D4);
+  assert(!finnish && home.entry().page == Page::Device);
+  press(Key::Left);
+  press(Key::Left);
+  assert(home.entry().page == Page::Nodes);
+  press(Key::Back);
+  assert(home.entry().page == Page::Tags);
   navigate(0);
   assert(page == Page::Tags);
   press(Key::Ok);
@@ -62,7 +74,7 @@ static void run() {
   press(Key::Star);
   assert(prefs.shares("ad"));
   press(Key::Back);
-  navigate(3);
+  navigate(8);
   assert(discovery && device.count == 3 && page == Page::Home);
   for (unsigned i = 1; i < 3; ++i) {
     assert(codec.decode(device.frames[i], device.lengths[i], &tag, 1,
@@ -146,7 +158,7 @@ static void run() {
   assert(!memcmp(inbox.newest(index).peer, remote, 32));
   press(Key::Back);
   press(Key::Back);
-  navigate(2);
+  navigate(4);
   assert(page == Page::Nodes);
   press(Key::Del);
   assert(page == Page::Reason);
@@ -161,7 +173,7 @@ static void run() {
   press(Key::Ok);
   assert(!prefs.ignores(remoteId));
   press(Key::Back);
-  navigate(5);
+  navigate(13);
   press(Key::Ok);
   press(Key::Left);
   press(Key::Ok);
@@ -192,21 +204,23 @@ static void run() {
   panel.ok = true;
   press();
   // Complete a keyboard-only workflow without calling go() or setting page.
-  for (unsigned item = 0; item < homeCount; ++item) {
+  for (unsigned item = 0; item < HomeMenu::count; ++item) {
     navigate(item);
-    if (item == 3) {
+    const auto &entry = HomeMenu::groups[item / 4].items[item % 4];
+    assert(page == entry.page);
+    if (item == 8) {
       assert(discovery);
       press(Key::Ok);
       assert(!discovery);
     }
-    if (item == 7) {
+    if (item == 14) {
       assert(finnish);
       press(Key::Ok);
       assert(!finnish);
     }
     if (page != Page::Home)
       press(Key::HoldDel);
-    assert(page == Page::Home);
+    assert(page == Page::Home && home.position() == item);
   }
   char longText[121];
   memset(longText, 'x', 120);
@@ -228,7 +242,7 @@ static void run() {
   press(Key::Back);
   assert(page == Page::Tags && choice == 1 && prefs.shares("ad"));
   press(Key::Back);
-  navigate(3);
+  navigate(8);
   assert(discovery);
   navigate(0);
   press(Key::Down);

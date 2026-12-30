@@ -1,4 +1,5 @@
 #include "BusinessMenu.h"
+#include "HomeMenu.h"
 #include "OledRenderer.h"
 #include "Ui.h"
 #include <assert.h>
@@ -23,12 +24,44 @@ int main() {
   u8g2_SetFont(&oled, u8g2_font_6x10_tf);
   OledRenderer draw(&oled);
   View menu;
-  const char *entries[] = {"Tag channels", "Messages (12)", "Heard nodes",
-                           "Discovery"};
-  menu.menu("MioHere T9", entries, 4, 1);
-  menu.line(5, "Ready  D:on");
+  HomeMenu home;
+  home.press(Key::Down);
+  home.paint(menu, {12, 3, 2, true, false, true, false});
   draw.paint(menu.rows, menu.focus);
   save("home.raw");
+  assert(!strcmp(menu.rows[2], "All messages (12)") &&
+         !strcmp(menu.rows[3], "Private chats (3)") &&
+         !strcmp(menu.rows[4], "Signed feeds (2)"));
+  for (unsigned language = 0; language < 2; ++language) {
+    for (unsigned group = 0; group < 4; ++group) {
+      assert(!home.press(Key(unsigned(Key::D1) + group)));
+      assert(home.position() == 4 * group);
+      for (int row = 0; row < 4; ++row) {
+        View screen;
+        screen.finnish = language;
+        home.paint(screen, {24, 24, 32, true, false, true, false});
+        assert(screen.focus == row + 1);
+        const char *label = translate(language, home.entry().title);
+        assert(!strncmp(screen.rows[screen.focus], label, strlen(label)));
+        assert(strstr(screen.rows[0], "/4 >"));
+        if (!group && row > 0)
+          assert(strstr(screen.rows[screen.focus], row == 3 ? "(32)" : "(24)"));
+        if (!row) {
+          draw.paint(screen.rows, screen.focus);
+          char name[32];
+          snprintf(name, sizeof(name), "menu%u%u.raw", group, language);
+          save(name);
+        }
+        assert(!home.press(Key::Down));
+      }
+    }
+  }
+  home.press(Key::Back);
+  assert(home.position() == 0 && !home.press(Key::Left) &&
+         home.position() == 12);
+  home.press(Key::Down);
+  home.press(Key::Right);
+  assert(home.position() == 1 && home.entry().page == Page::Inbox);
   View node;
   node.line(0, "Helsinki long name");
   node.line(1, "Node 0123..4567");

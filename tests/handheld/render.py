@@ -46,14 +46,24 @@ subprocess.run([str(exe)], cwd=out, check=True)
 
 
 samples = "home node chat mixed compose heat frog long routing conflict schedule traffic".split()
-gallery = Image.new("RGB", (276, 444), "#464948")
-for i, name in enumerate(samples):
-    pixels = (out / (name + ".raw")).read_bytes()
-    assert len(pixels) == 1024 and any(pixels)
-    x0 = 6 + 136 * (i % 2)
-    y0 = 5 + 74 * (i // 2)
-    for y in range(64):
-        for x in range(128):
-            on = pixels[x + 128 * (y // 8)] & (1 << (y % 8))
-            gallery.putpixel((x0 + x, y0 + y), (238, 255, 250) if on else (10, 13, 15))
-gallery.resize((1104, 1776), Image.Resampling.NEAREST).save(out / "gallery.png")
+
+
+def render_gallery(samples, filename):
+    height = 74 * ((len(samples) + 1) // 2)
+    gallery = Image.new("RGB", (276, height), "#464948")
+    for i, name in enumerate(samples):
+        pixels = (out / (name + ".raw")).read_bytes()
+        assert len(pixels) == 1024 and any(pixels)
+        x0 = 6 + 136 * (i % 2)
+        y0 = 5 + 74 * (i // 2)
+        for y in range(64):
+            for x in range(128):
+                on = pixels[x + 128 * (y // 8)] & (1 << (y % 8))
+                gallery.putpixel(
+                    (x0 + x, y0 + y), (238, 255, 250) if on else (10, 13, 15)
+                )
+    gallery.resize((1104, 4 * height), Image.Resampling.NEAREST).save(out / filename)
+
+
+render_gallery(samples, "gallery.png")
+render_gallery([f"menu{i}{lang}" for i in range(4) for lang in range(2)], "menu.png")

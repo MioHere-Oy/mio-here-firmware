@@ -31,6 +31,27 @@ and test/keyboard_ota_test.dart. The directory is the firmware .pio/build
 folder. This uses real application files and simulated reconnects. Physical
 DFU, storage preservation and recovery still require hardware acceptance.
 
+## Home navigation
+
+Keys 1 to 4 jump to the first item in a section. Left/right switch sections
+while retaining the row. Up/down step through all 16 entries. Only OK
+activates an entry. Returning home retains the previous selection. Press
+Back on Home to return to the first Tag entry.
+
+| Key | Section | Entries |
+| --- | --- | --- |
+| 1 | MioHere T9 | Tag channels, all messages, private chats, signed feeds |
+| 2 | Nodes | Heard nodes, contacts, ignored nodes, avatar |
+| 3 | Nearby | Discovery, offline map, withdraw area, alerts |
+| 4 | Settings | Radio details, advanced, language, key test |
+
+All messages includes private messages. Private chats is a filtered view
+of the same history. Reading in either view updates both counters.
+Announcement counts are separate. Discovery shows App when controlled by
+the connected phone. The radio does not infer the phone's discovery setting.
+Run tests/handheld/render.py to inspect both languages in
+.build/panel-render/menu.png.
+
 ## Controls
 
 Up/down select, OK opens or submits, Back returns, DEL deletes a character.
