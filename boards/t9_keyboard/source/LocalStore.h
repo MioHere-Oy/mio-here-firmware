@@ -7,6 +7,7 @@
 namespace handheld {
 // No message bodies or private credentials are included in this file.
 struct LocalRecord {
+  // Low seven bits are the format version. Existing v1 records use English.
   uint8_t version = 1;
   Preferences preferences{};
   uint8_t count = 0;
@@ -18,7 +19,8 @@ struct LocalRecord {
     sha.update(this, offsetof(LocalRecord, checksum));
     sha.finalize(out, 32);
   }
-  bool save(const Preferences &options, const Feeds &feeds) {
+  bool save(const Preferences &options, const Feeds &feeds, bool finnish) {
+    version = finnish ? 0x81 : 1;
     preferences = options;
     count = feeds.count;
     memset(keys, 0, sizeof(keys));
@@ -35,7 +37,7 @@ struct LocalRecord {
     file.close();
     return ok && InternalFS.rename("/t9.tmp", "/t9.ui");
   }
-  bool load(Preferences &options, Feeds &feeds) {
+  bool load(Preferences &options, Feeds &feeds, bool &finnish) {
     if (!InternalFS.exists("/t9.ui"))
       return true;
     auto file =
@@ -47,12 +49,13 @@ struct LocalRecord {
     file.close();
     uint8_t check[32];
     hash(check);
-    if (!ok || version != 1 || count > 8 || preferences.blockedCount > 32 ||
-        memcmp(check, checksum, 32))
+    if (!ok || (version & 0x7f) != 1 || count > 8 ||
+        preferences.blockedCount > 32 || memcmp(check, checksum, 32))
       return false;
     for (auto &tag : preferences.advertised)
       if (!memchr(tag, 0, sizeof(tag)))
         return false;
+    finnish = (version & 0x80) != 0;
     options = preferences;
     feeds.count = count;
     for (unsigned i = 0; i < count; ++i)

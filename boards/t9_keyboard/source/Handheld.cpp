@@ -19,13 +19,15 @@ Panel panel;
 MyMesh *mesh;
 
 Inbox<24> inbox;
+RecentPackets recent;
 Editor editor;
 Preferences prefs;
 Feeds feeds;
 Heatmap heat;
 constexpr unsigned zooms[] = {1, 5, 10, 20};
 LocalRecord localRecord;
-bool storeReady = false;
+bool storeReady = false, finnish = false;
+const char *tr(const char *text) { return translate(finnish, text); }
 constexpr char feedName[] = "#miohere-announcements";
 MioHereBusinessSettings tuning;
 constexpr const char *routing[] = {"Max hops", "Path hash bytes",
@@ -55,7 +57,7 @@ uint32_t refreshAt, nextAdvert;
 bool discovery, companionConnected, dirty = true;
 char displayedTag[17]{};
 ScreenTimer screenTimer;
-char active[17]{}, status[22]{};
+char active[17]{}, status[rowBytes]{};
 struct Peer {
   uint8_t key[32], id[8], hops;
   char tag[17];
@@ -65,7 +67,7 @@ unsigned peerCount;
 
 #include "RadioActions.inc"
 void show(const char *msg) {
-  snprintf(status, sizeof(status), "%s", msg);
+  snprintf(status, sizeof(status), "%s", tr(msg));
   dirty = true;
 }
 void go(Page dest) {
@@ -74,7 +76,7 @@ void go(Page dest) {
   show("");
 }
 bool persist() {
-  if (storeReady && localRecord.save(prefs, feeds))
+  if (storeReady && localRecord.save(prefs, feeds, finnish))
     return true;
   show("Storage error");
   return false;
@@ -121,6 +123,7 @@ void send(bool dm) {
     }
   }
   auto &m = inbox.push();
+  m.timestamp = rtc_clock.getCurrentTime();
   if (dm)
     memcpy(m.node, recipient.id, 8);
   else
@@ -135,7 +138,7 @@ void send(bool dm) {
 }
 constexpr const char *home[] = {"Tag channels", "Messages",      "Heard nodes",
                                 "Discovery",    "Radio details", "Routing",
-                                "Signed feeds"};
+                                "Signed feeds", "Language"};
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
     return constrain(value + step * factor, low, high);
@@ -183,11 +186,21 @@ void key(Key k, uint32_t now) {
     return;
   }
   if (page == Page::Home) {
-    move(choice, 7, k);
+    move(choice, 8, k);
     if (k == Key::Ok) {
       constexpr Page targets[] = {Page::Tags, Page::Inbox,  Page::Nodes,
                                   Page::Home, Page::Device, Page::Settings,
                                   Page::Feeds};
+      if (choice == 7) {
+        finnish = !finnish;
+        if (persist())
+          show("Language saved");
+        else {
+          finnish = !finnish;
+          show("Storage error");
+        }
+        return;
+      }
       if (choice == 3) {
         discovery = !discovery;
         nextAdvert = now;
@@ -319,13 +332,13 @@ void key(Key k, uint32_t now) {
     if (k == Key::Ok)
       send(page == Page::Direct);
     else
-      editor.edit(k, now);
+      editor.edit(k, now, 120, finnish);
   } else if (page == Page::Inbox && inbox.size) {
     move(index, inbox.size, k);
     if (k == Key::Up || k == Key::Down)
       pageOffset = 0;
     const auto &m = inbox.newest(index);
-    if (k == Key::Right && pageOffset + 60 < strlen(m.body))
+    if (k == Key::Right && pageOffset + 60 < glyphs(m.body))
       pageOffset += 60;
     if (k == Key::Left && pageOffset)
       pageOffset -= 60;
@@ -389,79 +402,91 @@ void key(Key k, uint32_t now) {
 }
 void render() {
   View v;
+  v.finnish = finnish;
   if (page == Page::Home) {
-    v.menu("MioHere T9", home, 7, choice);
-    v.line(5, "%s  D:%s", miohere_issuance_ready() ? "Ready" : "Check Device",
-           discovery ? "on" : "off");
+    const char *items[8];
+    for (unsigned i = 0; i < 8; ++i)
+      items[i] = tr(home[i]);
+    char badge[rowBytes];
+    if (inbox.unread()) {
+      snprintf(badge, sizeof(badge), "%s (%u)", tr("Messages"), inbox.unread());
+      items[1] = badge;
+    }
+    items[7] = finnish ? "Kieli: Suomi" : "Language: English";
+    v.menu("MioHere T9", items, 8, choice);
+    v.line(5, "%s  D:%s",
+           miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
+           discovery ? tr("on") : tr("off"));
   } else if (page == Page::Feeds) {
     char labels[8][22]{};
-    const char *items[9] = {"Add signing key"};
+    const char *items[9] = {tr("Add signing key")};
     for (unsigned i = 0; i < feeds.count; ++i) {
       auto &feed = feeds.sources[i];
       snprintf(labels[i], 22, "%02X%02X..%02X%02X %s", feed.key[0], feed.key[1],
-               feed.key[30], feed.key[31], feed.seen ? "News" : "");
+               feed.key[30], feed.key[31], feed.seen ? tr("News") : "");
       items[i + 1] = labels[i];
     }
-    v.menu("Signed feeds", items, feeds.count + 1, choice);
+    v.menu(tr("Signed feeds"), items, feeds.count + 1, choice);
     if (choice)
-      v.line(5, "OK Read  DEL Remove");
+      v.line(5, tr("OK Read  DEL Remove"));
   } else if (page == Page::ImportKey) {
-    v.compose(editor, "Ed25519 key (hex)", 64);
+    v.compose(editor, tr("Ed25519 key (hex)"), 64);
   } else if (page == Page::Unfollow) {
-    v.line(0, "Remove signing key?");
-    v.line(5, "OK Remove  Back No");
+    v.line(0, tr("Remove signing key?"));
+    v.line(5, tr("OK Remove  Back No"));
   } else if (page == Page::FeedDetail) {
     auto &feed = feeds.sources[index];
     if (pageOffset) {
-      v.line(0, "Imported public key");
+      v.line(0, tr("Imported public key"));
       for (unsigned i = 0; i < 32; ++i)
         snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
-      v.line(5, "< News");
+      v.line(5, tr("< News"));
     } else {
-      v.line(0, feed.seen ? "Signature verified" : "No signed news");
-      for (unsigned i = 0; i < 4 && i * 18 < strlen(feed.text); ++i)
-        v.line(i + 1, "%.18s", feed.text + i * 18);
-      v.line(5, "> Imported key");
+      v.line(0, feed.seen ? tr("Signature verified") : tr("No signed news"));
+      for (unsigned i = 0; i < 4; ++i)
+        slice(v.rows[i + 1], feed.text, i * 18, 18);
+      v.line(5, tr("> Imported key"));
     }
   } else if (page == Page::Tags) {
     char names[MAX_GROUP_CHANNELS][17];
     auto n = tags(names);
-    const char *entries[MAX_GROUP_CHANNELS + 1] = {"Add Tag"};
+    const char *entries[MAX_GROUP_CHANNELS + 1] = {tr("Add Tag")};
     for (unsigned i = 0; i < n; ++i)
       entries[i + 1] = names[i];
     if (choice > n)
       choice = 0;
     strcpy(displayedTag, choice ? names[choice - 1] : "");
-    v.menu("Tag channels", entries, n + 1, choice);
+    v.menu(tr("Tag channels"), entries, n + 1, choice);
     if (choice)
-      v.line(5, "%s >Map DEL",
-             prefs.shares(names[choice - 1]) ? "* Unshare" : "* Share");
+      v.line(5, "%s >%s DEL",
+             prefs.shares(names[choice - 1]) ? tr("* Unshare") : tr("* Share"),
+             tr("Map"));
   } else if (page == Page::Heat) {
     uint8_t grid[4][20]{};
     auto count =
         heat.project(active, rtc_clock.getCurrentTime(), zooms[choice], grid);
     v.line(0, "#%s", active);
-    v.line(5, "<%ukm> %u in view", zooms[choice], count);
+    v.line(5, "<%ukm> %u %s", zooms[choice], count, tr("in view"));
     if (count) {
       panel.density(v.rows, grid);
       return;
     }
-    v.line(2, "No recent areas");
-    v.line(3, "Approximate only");
+    v.line(2, tr("No recent areas"));
+    v.line(3, tr("Approximate only"));
   } else if (page == Page::Remove) {
-    v.line(0, "Stop listening?");
+    v.line(0, tr("Stop listening?"));
     v.line(2, "#%s", active);
-    v.line(5, "OK Stop  Back Cancel");
+    v.line(5, tr("OK Stop  Back Cancel"));
   } else if (page == Page::PublicKey) {
-    v.line(0, "Node public key");
+    v.line(0, tr("Node public key"));
     for (int i = 0; i < 32; i++)
       snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", recipient.key[i]);
-    v.line(5, "Back Home");
+    v.line(5, tr("Back Home"));
   } else if (page == Page::Add || page == Page::Channel ||
              page == Page::Direct) {
     v.compose(editor,
-              page == Page::Add      ? "New Tag"
-              : page == Page::Direct ? "Private message"
+              page == Page::Add      ? tr("New Tag")
+              : page == Page::Direct ? tr("Private message")
                                      : active,
               page == Page::Add ? 16 : 120);
   } else if (page == Page::Device) {
@@ -469,49 +494,53 @@ void render() {
     digest(mesh->self_id.pub_key, id);
     v.line(0, "MioHere T9");
     v.line(1, "%s", FIRMWARE_VERSION);
-    v.line(2, "Node %02X%02X..%02X%02X", id[0], id[1], id[6], id[7]);
+    v.line(2, "%s %02X%02X..%02X%02X", tr("Node"), id[0], id[1], id[6], id[7]);
     int mv = board.getBattMilliVolts();
     if (mv > 0 && mv <= 4500)
-      v.line(3, "%d%% est. %d mV", constrain((mv - 3000) / 12, 0, 100), mv);
+      v.line(3, "%d%% %s %d mV", constrain((mv - 3000) / 12, 0, 100),
+             tr("est."), mv);
     else
-      v.line(3, "Battery unknown");
+      v.line(3, tr("Battery unknown"));
     v.line(4, "%s",
-           miohere_issuance_ready()               ? "Authorized"
-           : miohere_issuance_requires_recovery() ? "Restore with App"
-                                                  : "Sync phone time");
-    v.line(5, "Back Home");
+           miohere_issuance_ready()               ? tr("Authorized")
+           : miohere_issuance_requires_recovery() ? tr("Restore with App")
+                                                  : tr("Sync phone time"));
+    v.line(5, tr("Back Home"));
   } else if (page == Page::Inbox) {
-    v.line(0, "Messages %u/%u", inbox.size ? index + 1 : 0, inbox.size);
+    v.line(0, "%s %u/%u UTC", tr("Messages"), inbox.size ? index + 1 : 0,
+           inbox.size);
     if (inbox.size) {
       auto &m = inbox.newest(index);
       v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
-      for (unsigned i = 0; i < 3 && pageOffset + 20 * i < strlen(m.body); ++i)
-        v.line(i + 2, "%.20s", m.body + pageOffset + 20 * i);
-      constexpr const char *state[] = {"Received", "Queued", "Awaiting ACK",
-                                       "Delivered", "No confirmation"};
-      v.line(5, "%s", state[m.state]);
+      for (unsigned i = 0; i < 3; ++i)
+        slice(v.rows[i + 2], m.body, pageOffset + i * 20, 20);
+      const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
+                             tr("Delivered"), tr("No confirmation")};
+      m.unread = false;
+      unsigned minute = m.timestamp / 60;
+      v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
     }
   } else if (page == Page::Nodes) {
-    v.line(0, "Heard nodes %u", peerCount);
+    v.line(0, "%s %u", tr("Heard nodes"), peerCount);
     if (peerCount) {
       const auto &peer = peers[choice];
-      v.line(1, "Node %02X%02X..%02X%02X", peer.id[0], peer.id[1], peer.id[6],
-             peer.id[7]);
+      v.line(1, "%s %02X%02X..%02X%02X", tr("Node"), peer.id[0], peer.id[1],
+             peer.id[6], peer.id[7]);
       v.line(2, "#%s", peer.tag);
       if (peer.hops != 255)
-        v.line(3, "Hops %u", peer.hops & 63);
-      v.line(4, "DEL %s   > Key",
-             prefs.ignores(peer.id) ? "Unignore" : "Ignore");
-      v.line(5, "OK Private message");
+        v.line(3, "%s %u", tr("Hops"), peer.hops & 63);
+      v.line(4, "DEL %s >%s",
+             prefs.ignores(peer.id) ? tr("Unignore") : tr("Ignore"), tr("Key"));
+      v.line(5, tr("OK Private message"));
     }
   } else if (page == Page::Settings) {
     const unsigned values[] = {tuning.floodMaxHops, tuning.pathHashBytes,
                                tuning.rxDelayMilli, tuning.floodTxDelayMilli,
                                tuning.directTxDelayMilli};
-    v.line(0, "Routing %u/5", choice + 1);
-    v.line(1, "%s", routing[choice]);
+    v.line(0, "%s %u/5", tr("Routing"), choice + 1);
+    v.line(1, "%s", tr(routing[choice]));
     v.line(2, "< %u >", values[choice]);
-    v.line(5, "OK Save  Back Cancel");
+    v.line(5, tr("OK Save  Back Cancel"));
   }
   if (status[0])
     v.line(5, "%s", status);
@@ -538,13 +567,15 @@ void direct(const uint8_t *key, const char *text) {
     peer.hops = 255;
     strcpy(peer.tag, "DM");
   }
-  auto &m = inbox.push();
+  auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
+                           index, pageOffset);
   memcpy(m.node, id, 8);
   strcpy(m.tag, "DM");
   snprintf(m.body, sizeof(m.body), "%s", text);
   dirty = true;
 }
-void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
+void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
+             const uint8_t *packetId) {
   if (size < 16 || memcmp(data, "IH\1", 3))
     return;
   if (data[3] == 3) {
@@ -568,6 +599,8 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
       dirty = true;
     return;
   }
+  if (!packetId || !recent.remember(packetId))
+    return;
   if (data[3] == 6 && size >= 53 && data[50] && data[51] <= 16 &&
       size >= 52u + data[51]) {
     unsigned i = 0;
@@ -601,7 +634,8 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
   const char *tag = miohere::localTag(ch.name);
   if (!tag)
     return;
-  auto &m = inbox.push();
+  auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
+                           index, pageOffset);
   memcpy(m.node, data + 4, 8);
   strcpy(m.tag, tag);
   memcpy(m.body, data + 18 + data[16], data[17]);
@@ -615,7 +649,7 @@ void tick(MyMesh &radio, bool connected) {
   if (!mesh) {
     mesh = &radio;
     panel.begin();
-    storeReady = localRecord.load(prefs, feeds);
+    storeReady = localRecord.load(prefs, feeds, finnish);
     if (!storeReady)
       show("Storage error");
   }

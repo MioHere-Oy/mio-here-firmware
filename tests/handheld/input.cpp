@@ -99,6 +99,38 @@ int main() {
   assert(!map.project("trail", 1000, 1, grid));
   area[17] = 4;
   assert(!map.observe(area, sizeof(area), 1001));
+  for (const auto &item : labels) {
+    assert(glyphs(item.en) <= 21 && glyphs(item.fi) <= 21);
+    assert(!strcmp(translate(true, item.en), item.fi));
+  }
+  char row[rowBytes];
+  slice(row, "1234567890123456789äöå", 0, 20);
+  assert(!strcmp(row, "1234567890123456789ä"));
+  slice(row, "1234567890123456789äöå", 20, 20);
+  assert(!strcmp(row, "öå"));
+  slice(row, "Hyvä🌲!", 0, 20);
+  assert(!strcmp(row, "Hyvä?!"));
+  slice(row, "\xc3", 0, 20);
+  assert(!strcmp(row, "?"));
+  Editor fi;
+  for (int i = 0; i < 4; i++)
+    fi.edit(Key::D2, i, 120, true);
+  for (int i = 0; i < 4; i++)
+    fi.edit(Key::D6, 100 + i, 120, true);
+  assert(!strcmp(fi.text(), "äö") && fi.length() == 4);
+  fi.edit(Key::Left, 200);
+  fi.edit(Key::Del, 220);
+  assert(!strcmp(fi.text(), "ö") && fi.cursor() == 0);
+  fi.edit(Key::Hash, 230);
+  for (int i = 0; i < 5; i++)
+    fi.edit(Key::D2, 300 + i, 120, true);
+  assert(!strcmp(fi.text(), "Åö"));
+  fi.edit(Key::Right, 400);
+  assert(fi.cursor() == 4);
+  View localized;
+  localized.finnish = true;
+  localized.compose(fi, "Test", 120);
+  assert(!strcmp(localized.rows[1], "Åö_"));
   ScreenTimer screen;
   assert(screen.update(59999, Key::None) == ScreenTimer::Idle);
   assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);
@@ -107,6 +139,24 @@ int main() {
   assert(screen.update(0xfffffff0, Key::Del) == ScreenTimer::Dispatch);
   assert(screen.update(20, Key::None) == ScreenTimer::Idle);
   assert(screen.update(60000, Key::None) == ScreenTimer::Sleep);
+  RecentPackets recent;
+  uint8_t packetId[16]{};
+  assert(recent.remember(packetId) && !recent.remember(packetId));
+  packetId[15] = 1;
+  assert(recent.remember(packetId));
+  Inbox<2> history;
+  unsigned position = 0, offset = 0;
+  history.incoming(100, false, position, offset);
+  assert(history.unread() == 1);
+  history.newest(0).unread = false;
+  offset = 60;
+  history.incoming(101, true, position, offset);
+  assert(position == 1 && offset == 60 &&
+         history.newest(position).timestamp == 100);
+  history.incoming(102, true, position, offset);
+  assert(position == 1 && offset == 0 && history.unread() == 2);
+  history.push();
+  assert(history.unread() == 1);
   Inbox<2> box;
   auto &m = box.push();
   m.state = Message::Pending;

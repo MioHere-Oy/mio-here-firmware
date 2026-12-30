@@ -1,5 +1,6 @@
 #pragma once
 #include "Input.h"
+#include "Text.h"
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -27,14 +28,17 @@ public:
   }
 };
 struct View {
-  char rows[6][22]{};
+  char rows[6][rowBytes]{};
+  bool finnish = false;
   int focus = -1;
   void line(unsigned y, const char *fmt, ...) {
     if (y >= 6)
       return;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(rows[y], sizeof(rows[y]), fmt, ap);
+    char buffer[96];
+    vsnprintf(buffer, sizeof(buffer), fmt, ap);
+    slice(rows[y], buffer, 0, 21);
     va_end(ap);
   }
   void menu(const char *title, const char *const *entries, unsigned count,
@@ -45,18 +49,22 @@ struct View {
       line(1 + i - first, "%s", entries[i]);
     if (selected < count)
       focus = 1 + selected - first;
-    line(5, "OK Open    Back Exit");
+    line(5, "%s", translate(finnish, "OK Open    Back Exit"));
   }
   void compose(const Editor &e, const char *title, unsigned limit) {
     line(0, "%s", title);
-    unsigned first = e.cursor() > 59 ? e.cursor() - 59 : 0;
-    for (unsigned i = first; i <= e.length() && i < first + 60; ++i) {
-      unsigned j = i - first;
-      rows[1 + j / 20][j % 20] =
-          i == e.cursor() ? '_' : e.text()[i - (i > e.cursor())];
-    }
-    line(4, "%s  %u/%u   # Mode", e.mode(), e.length(), limit);
-    line(5, "OK Confirm  DEL Erase");
+    char marked[122];
+    memcpy(marked, e.text(), e.cursor());
+    marked[e.cursor()] = '_';
+    memcpy(marked + e.cursor() + 1, e.text() + e.cursor(),
+           e.length() - e.cursor() + 1);
+    unsigned caret = glyphs(marked) - glyphs(e.text() + e.cursor()) - 1;
+    unsigned first = caret > 59 ? caret - 59 : 0;
+    for (unsigned i = 0; i < 3; ++i)
+      slice(rows[1 + i], marked, first + i * 20, 20);
+    line(4, "%s  %u/%u   # %s", e.mode(), e.length(), limit,
+         translate(finnish, "Mode"));
+    line(5, "%s", translate(finnish, "OK Confirm  DEL Erase"));
   }
 };
 inline void move(unsigned &selected, unsigned count, Key key) {
@@ -69,7 +77,27 @@ inline void move(unsigned &selected, unsigned count, Key key) {
   if (key == Key::Up)
     selected = (selected + count - 1) % count;
 }
+// Packet IDs come from authenticated frames. Keep a bounded recent set across
+// channel changes, independent of phone delivery and message history.
+class RecentPackets {
+  uint8_t ids[64][16]{};
+  unsigned used = 0, next = 0;
+
+public:
+  bool remember(const uint8_t *id) {
+    for (unsigned i = 0; i < used; ++i)
+      if (!memcmp(ids[i], id, 16))
+        return false;
+    memcpy(ids[next], id, 16);
+    next = (next + 1) % 64;
+    if (used < 64)
+      ++used;
+    return true;
+  }
+};
 struct Message {
+  bool unread = false;
+  uint32_t timestamp = 0;
   uint8_t node[8]{};
   char tag[17]{};
   char body[161]{};
@@ -95,6 +123,26 @@ public:
     if (size < N)
       ++size;
     return entry;
+  }
+  Message &incoming(uint32_t stamp, bool browsing, unsigned &position,
+                    unsigned &offset) {
+    if (browsing && size) {
+      if (position + 1 < N)
+        ++position;
+      else
+        offset = 0;
+    }
+    auto &m = push();
+    m.unread = true;
+    m.timestamp = stamp;
+    return m;
+  }
+  unsigned unread() const {
+    unsigned count = 0;
+    for (const auto &m : entries)
+      if (m.unread)
+        ++count;
+    return count;
   }
   Message &newest(unsigned index) {
     return entries[(next + N - 1 - index) % N];

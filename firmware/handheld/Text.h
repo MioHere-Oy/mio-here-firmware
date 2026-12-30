@@ -1,0 +1,151 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+namespace handheld {
+// U8g2's 6x10 full Latin font covers ISO-8859-1. Consume an unsupported
+// Unicode scalar as one visible fallback, never a partial UTF-8 sequence.
+constexpr unsigned rowBytes = 43;
+inline unsigned advance(const char *s) {
+  uint8_t first = *s;
+  if (!first)
+    return 0;
+  if (first < 0xc2 || first > 0xf4)
+    return 1;
+  unsigned n = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+  for (unsigned i = 1; i < n; ++i)
+    if ((s[i] & 0xc0) != 0x80)
+      return 1;
+  if ((first == 0xe0 && uint8_t(s[1]) < 0xa0) ||
+      (first == 0xed && uint8_t(s[1]) >= 0xa0) ||
+      (first == 0xf0 && uint8_t(s[1]) < 0x90) ||
+      (first == 0xf4 && uint8_t(s[1]) >= 0x90))
+    return 1;
+  return n;
+}
+inline unsigned glyphs(const char *s) {
+  unsigned n = 0;
+  while (*s) {
+    s += advance(s);
+    ++n;
+  }
+  return n;
+}
+inline void slice(char (&out)[rowBytes], const char *s, unsigned skip,
+                  unsigned width) {
+  while (*s && skip) {
+    s += advance(s);
+    --skip;
+  }
+  unsigned pos = 0;
+  for (unsigned i = 0; i < width && i < 21 && *s; ++i) {
+    unsigned n = advance(s);
+    if (n == 2 && (uint8_t(*s) == 0xc3 ||
+                   (uint8_t(*s) == 0xc2 && uint8_t(s[1]) >= 0xa0))) {
+      out[pos++] = s[0];
+      out[pos++] = s[1];
+    } else if (n == 1 && *s >= 32 && *s <= 126)
+      out[pos++] = *s;
+    else
+      out[pos++] = (*s == '\n' || *s == '\r' || *s == '\t') ? ' ' : '?';
+    s += n;
+  }
+  out[pos] = 0;
+}
+struct Translation {
+  const char *en;
+  const char *fi;
+};
+constexpr Translation labels[] = {
+    {"Tag channels", "Tag-kanavat"},
+    {"Messages", "Viestit"},
+    {"Heard nodes", "Kuullut solmut"},
+    {"Discovery", "Löydettävyys"},
+    {"Radio details", "Radion tiedot"},
+    {"Routing", "Reititys"},
+    {"Signed feeds", "Tiedotteet"},
+    {"Language", "Kieli"},
+    {"Ready", "Valmis"},
+    {"Check Device", "Katso radio"},
+    {"on", "on"},
+    {"off", "ei"},
+    {"Add signing key", "Lisää avain"},
+    {"News", "Uusi"},
+    {"OK Read  DEL Remove", "OK Lue  DEL Poista"},
+    {"Ed25519 key (hex)", "Ed25519-avain (hex)"},
+    {"Remove signing key?", "Poistetaanko avain?"},
+    {"OK Remove  Back No", "OK Poista  Tak. Ei"},
+    {"Imported public key", "Tuotu julkinen avain"},
+    {"< News", "< Uutiset"},
+    {"Signature verified", "Allekirjoitus OK"},
+    {"No signed news", "Ei tiedotteita"},
+    {"> Imported key", "> Tuotu avain"},
+    {"Add Tag", "Lisää Tag"},
+    {"* Unshare", "* Piilota"},
+    {"* Share", "* Jaa"},
+    {"No recent areas", "Ei tuoreita alueita"},
+    {"Approximate only", "Vain likimääräinen"},
+    {"Stop listening?", "Lopeta kuuntelu?"},
+    {"OK Stop  Back Cancel", "OK Lopeta Tak. Peru"},
+    {"Node public key", "Solmun julkinen avain"},
+    {"Back Home", "Takaisin alkuun"},
+    {"New Tag", "Uusi Tag"},
+    {"Private message", "Yksityisviesti"},
+    {"Battery unknown", "Akku tuntematon"},
+    {"Authorized", "Valtuutettu"},
+    {"Restore with App", "Palauta sovelluksella"},
+    {"Sync phone time", "Synkronoi puhelin"},
+    {"Received", "Vastaanotettu"},
+    {"Queued", "Jonossa"},
+    {"Awaiting ACK", "Odottaa kuittausta"},
+    {"Delivered", "Toimitettu"},
+    {"No confirmation", "Ei kuittausta"},
+    {"Unignore", "Salli"},
+    {"Ignore", "Ohita"},
+    {"OK Private message", "OK Yksityisviesti"},
+    {"OK Save  Back Cancel", "OK Tallenna Tak. Peru"},
+    {"Max hops", "Hyppyraja"},
+    {"Path hash bytes", "Tiivisteen tavut"},
+    {"RX delay x1000", "RX-viive x1000"},
+    {"Flood delay x1000", "Tulvaviive x1000"},
+    {"Direct delay x1000", "Suoraviive x1000"},
+    {"Storage error", "Tallennusvirhe"},
+    {"Unignore first", "Salli lähettäjä"},
+    {"Check auth / time", "Tarkista lupa ja aika"},
+    {"Send failed. Retry", "Virhe. Yritä taas"},
+    {"Discovery on", "Löydettävyys päällä"},
+    {"Discovery off", "Löydettävyys pois"},
+    {"Check key / capacity", "Tarkista avain / tila"},
+    {"Not saved", "Ei tallennettu"},
+    {"Tags changed. Select", "Valitse Tag taas"},
+    {"Max 4 shared Tags", "Enintään 4 Tagia"},
+    {"Share if discovery", "Jako haun aikana"},
+    {"No longer shared", "Jako lopetettu"},
+    {"Disconnect to edit", "Katkaise yhteys"},
+    {"Channel changed", "Kanava muuttui"},
+    {"Use a-z 0-9 or dash", "Käytä a-z 0-9 tai -"},
+    {"Disconnect to add", "Katkaise yhteys"},
+    {"Channel table full", "Kanavalista täynnä"},
+    {"Ignore list full", "Ohituslista täynnä"},
+    {"Ignored locally", "Ohitettu laitteella"},
+    {"Ignore removed", "Ohitus poistettu"},
+    {"Not saved. Retry", "Yritä taas"},
+    {"Routing saved", "Reititys tallennettu"},
+    {"OK Open    Back Exit", "OK Avaa  Tak. Poistu"},
+    {"OK Confirm  DEL Erase", "OK Hyväksy DEL Poista"},
+    {"Language saved", "Kieli tallennettu"},
+    {"Mode", "Tila"},
+    {"Node", "Solmu"},
+    {"Hops", "Hyppyjä"},
+    {"Key", "Avain"},
+    {"Map", "Kartta"},
+    {"in view", "alueella"},
+    {"est.", "arv."}};
+inline const char *translate(bool fi, const char *s) {
+  if (fi)
+    for (auto &entry : labels)
+      if (!strcmp(s, entry.en))
+        return entry.fi;
+  return s;
+}
+} // namespace handheld

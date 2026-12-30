@@ -1,5 +1,6 @@
 #pragma once
 #include "Input.h"
+#include "Text.h"
 #include <Arduino.h>
 #include <U8g2lib.h>
 #include <Wire.h>
@@ -90,12 +91,12 @@ public:
     if (screen)
       oled.setPowerSave(enabled ? 1 : 0);
   }
-  void density(const char rows[6][22], const uint8_t (&grid)[4][20]) {
+  void density(const char rows[6][rowBytes], const uint8_t (&grid)[4][20]) {
     if (!screen)
       return;
     oled.clearBuffer();
-    oled.drawStr(1, 9, rows[0]);
-    oled.drawStr(1, 61, rows[5]);
+    oled.drawUTF8(1, 9, rows[0]);
+    oled.drawUTF8(1, 61, rows[5]);
     // Ordered dithering on a monochrome panel, with overlapping radial kernels.
     constexpr uint8_t threshold[4][4] = {
         {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -120,7 +121,7 @@ public:
           oled.drawPixel(124 + x, y + 11);
     oled.sendBuffer();
   }
-  void paint(const char rows[6][22], int focus) {
+  void paint(const char rows[6][rowBytes], int focus) {
     if (!screen)
       return;
     oled.clearBuffer();

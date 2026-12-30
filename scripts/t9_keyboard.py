@@ -23,7 +23,8 @@ replace_once('if(!miohere_companion_accepting() || data_type!=0xffff',
 anchor = '  uint8_t channel_idx = private_payload ? private_slot : findChannelIdx(channel);'
 replace_once(anchor, anchor + """
   if (handheld::listening())
-    handheld::receive(channel_idx, data, data_len, pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xff);
+    handheld::receive(channel_idx, data, data_len, pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xff,
+                      private_payload ? decoded.packet_id.data() : nullptr);
   if (!miohere_companion_accepting()) return;""")
 anchor = 'if (txt_type != TXT_TYPE_PLAIN || !miohere_issuance_ready() || !miohere_companion_accepting()) return;'
 replace_once(anchor, """if (txt_type != TXT_TYPE_PLAIN || !miohere_issuance_ready()) return;

@@ -29,9 +29,18 @@ The phone has its own discovery control and local ignore list.
 
 Multi-tap 1 cycles punctuation, 2-9 letters, 0 space, star additional symbols.
 Hash cycles lower case, capitals and digits. Left/right move the insertion point.
-Wait 750 ms between letters on the same key. An editor holds 120 ASCII bytes.
+Wait 750 ms between letters on the same key. The message editor holds 120 UTF-8 bytes. Select Language on the home screen
+to switch between English and Finnish. In Finnish, key 2 also cycles through
+ä and å, and key 6 includes ö. Hash toggles uppercase and numeric entry.
+Tag names and hex key entry retain their restricted alphabet. The 6x10 font
+shows Latin-1 text. Unsupported scalars display as one question mark per
+scalar and the received bytes are retained in the inbox.
 The message view uses up/down for history and left/right for more text.
-The local ring retains 24 messages in RAM. No phone replay is implied.
+The local ring retains 24 messages in RAM. The home menu shows unread
+messages. The viewer displays the phone-synchronized UTC receipt time,
+keeps the selected message stable as new items arrive, and resets the
+page offset when the selected entry is evicted. The most recent 64
+authenticated Tag packet IDs are checked for duplicate delivery. No phone replay is implied.
 The 32-entry heard list uses OK for private composition, right for public key,
 DEL for local ignore/unignore. Private delivery means a matching radio ACK.
 Routing changes are staged with left/right, saved by OK and checked by readback.
@@ -54,7 +63,7 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
 Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants, avatar editing,
-UI localization, per-channel notifications and local reporting/recovery workflows
+per-channel notifications and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
