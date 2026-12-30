@@ -8,6 +8,7 @@
 #include "MyMesh.h"
 #include "Panel.h"
 #include "Preferences.h"
+#include "Threads.h"
 #include "Ui.h"
 #include "target.h"
 #include <SHA256.h>
@@ -19,6 +20,7 @@ Panel panel;
 MyMesh *mesh;
 
 Inbox<24> inbox;
+Threads<24> chats;
 RecentPackets recent;
 Editor editor;
 Preferences prefs;
@@ -60,6 +62,8 @@ enum class Page {
   Add,
   Channel,
   Inbox,
+  Chats,
+  Thread,
   Nodes,
   ContactsList,
   EditLabel,
@@ -197,18 +201,25 @@ void send(bool dm) {
     memcpy(m.node, recipient.id, 8);
   else
     digest(mesh->self_id.pub_key, m.node);
-  strcpy(m.tag, dm ? "DM" : active);
+  if (dm)
+    inbox.bindDirect(m, recipient.key, recipient.tag);
+  else
+    strcpy(m.tag, active);
   strcpy(m.body, editor.text());
   m.ack = expected;
   m.deadline = millis() + timeout;
   m.state = dm && expected ? Message::Pending : Message::Queued;
   editor.clear();
-  go(Page::Inbox);
+  if (dm) {
+    chats.select(m);
+    go(Page::Thread);
+  } else
+    go(Page::Inbox);
 }
-constexpr const char *home[] = {"Tag channels",  "Messages",      "Heard nodes",
-                                "Discovery",     "Radio details", "Routing",
-                                "Signed feeds",  "Language",      "Alerts",
-                                "Ignored nodes", "Avatar",        "Contacts"};
+constexpr const char *home[] = {
+    "Tag channels", "Messages",     "Heard nodes", "Discovery", "Radio details",
+    "Routing",      "Signed feeds", "Language",    "Alerts",    "Ignored nodes",
+    "Avatar",       "Contacts",     "Chats"};
 constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
@@ -236,6 +247,10 @@ void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::Thread) {
+      go(Page::Chats);
+      return;
+    }
     if (page == Page::Emoji) {
       page = composePage;
       return;
@@ -286,7 +301,8 @@ void key(Key k, uint32_t now) {
       constexpr Page targets[] = {
           Page::Tags,       Page::Inbox,    Page::Nodes,  Page::Home,
           Page::Device,     Page::Settings, Page::Feeds,  Page::Home,
-          Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList};
+          Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList,
+          Page::Chats};
       static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
                     "Home menu mapping");
       if (choice == 7) {
@@ -308,6 +324,8 @@ void key(Key k, uint32_t now) {
           tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
         if (choice == 10)
           picker = {localRecord.avatarId(), false};
+        if (targets[choice] == Page::Chats)
+          chats.reset();
         go(targets[choice]);
       }
     }
@@ -509,8 +527,40 @@ void key(Key k, uint32_t now) {
       send(page == Page::Direct);
     else
       editor.edit(k, now, 120, finnish);
-  } else if (page == Page::Inbox && inbox.size) {
-    move(index, inbox.size, k);
+  } else if (page == Page::Chats) {
+    if (!chats.refresh(inbox, k)) {
+      chats.reset();
+      return;
+    }
+    if (k == Key::Ok) {
+      go(Page::Thread);
+      index = chats.position();
+    } else if (k == Key::Right || k == Key::Left) {
+      const auto &m = inbox.newest(chats.position());
+      peerOrigin = Page::Chats;
+      peerChoice = 0;
+      recipient = Peer{};
+      memcpy(recipient.key, m.peer, 32);
+      digest(recipient.key, recipient.id);
+      if (k == Key::Right)
+        go(Page::PublicKey);
+      else {
+        const char *old = localRecord.contacts.name(recipient.key);
+        editor.load(old ? old : "");
+        go(Page::EditLabel);
+      }
+    }
+  } else if ((page == Page::Inbox && inbox.size) || page == Page::Thread) {
+    if (page == Page::Thread) {
+      if (!chats.refresh(inbox, k, true)) {
+        chats.reset();
+        go(Page::Chats);
+        show("Message expired");
+        return;
+      }
+      index = chats.position();
+    } else
+      move(index, inbox.size, k);
     if (k == Key::Up || k == Key::Down)
       pageOffset = 0;
     const auto &m = inbox.newest(index);
@@ -521,18 +571,18 @@ void key(Key k, uint32_t now) {
     if (k == Key::Left && pageOffset)
       --pageOffset;
     if (k == Key::Ok) {
-      if (strcmp(m.tag, "DM")) {
+      if (!m.privateChat) {
         strcpy(active, m.tag);
         go(Page::Channel);
-      } else
-        for (unsigned i = 0; i < peerCount; i++)
-          if (!memcmp(peers[i].id, m.node, 8)) {
-            peerOrigin = Page::Inbox;
-            peerChoice = choice;
-            recipient = peers[i];
-            go(Page::Direct);
-            break;
-          }
+      } else {
+        peerOrigin = page;
+        peerChoice = choice;
+        recipient = Peer{};
+        memcpy(recipient.key, m.peer, 32);
+        digest(recipient.key, recipient.id);
+        strcpy(recipient.tag, m.tag);
+        page = Page::Direct;
+      }
     }
   } else if (page == Page::EditLabel || page == Page::RemoveContact) {
     auto &book = localRecord.contacts;
@@ -640,6 +690,18 @@ void render() {
     if (inbox.unread()) {
       snprintf(badge, sizeof(badge), "%s (%u)", tr("Messages"), inbox.unread());
       items[1] = badge;
+    }
+    unsigned privateUnread = 0;
+    for (unsigned i = 0; i < inbox.size; ++i) {
+      auto &msg = inbox.newest(i);
+      if (msg.privateChat && msg.unread)
+        ++privateUnread;
+    }
+    char chatBadge[rowBytes];
+    if (privateUnread) {
+      snprintf(chatBadge, sizeof(chatBadge), "%s (%u)", tr("Chats"),
+               privateUnread);
+      items[homeCount - 1] = chatBadge;
     }
     items[7] = finnish ? "Kieli: Suomi" : "Language: English";
     v.menu("MioHere T9", items, homeCount, choice);
@@ -809,12 +871,44 @@ void render() {
            : miohere_issuance_requires_recovery() ? tr("Restore with App")
                                                   : tr("Sync phone time"));
     v.line(5, tr("Back Home"));
-  } else if (page == Page::Inbox) {
-    v.line(0, "%s %u/%u UTC", tr("Messages"), inbox.size ? index + 1 : 0,
-           inbox.size);
+  } else if (page == Page::Chats) {
+    if (!chats.refresh(inbox)) {
+      chats.reset();
+      v.line(0, "%s", tr(chats.count ? "Refresh chats" : "No chats"));
+    } else {
+      const auto &m = inbox.newest(chats.position());
+      const char *label = localRecord.contacts.name(m.peer);
+      v.line(0, "%s %u/%u", tr("Chats"), chats.choice + 1, chats.count);
+      v.line(1, "%02X%02X %s", m.node[0], m.node[1], label ? label : "");
+      if (m.tag[0])
+        v.line(2, "#%s", m.tag);
+      v.line(3, "%s %u", tr("Unread"), chats.unread);
+      v.line(4, "%s", tr("< Label    > Key"));
+      v.line(5, "%s", tr("OK Open    Back Exit"));
+    }
+  } else if (page == Page::Inbox || page == Page::Thread) {
+    bool thread = page == Page::Thread;
+    if (thread && !chats.refresh(inbox, Key::None, true)) {
+      chats.reset();
+      go(Page::Chats);
+      show("Message expired");
+      v.line(0, "%s", status);
+      panel.paint(v.rows, v.focus, 0);
+      return;
+    }
+    if (thread)
+      index = chats.position();
+    v.line(0, "%s %u/%u UTC", tr(thread ? "Chats" : "Messages"),
+           thread ? chats.cursor + 1 : (inbox.size ? index + 1 : 0),
+           thread ? chats.length : inbox.size);
     if (inbox.size) {
       auto &m = inbox.newest(index);
-      v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
+      if (m.privateChat) {
+        auto name = localRecord.contacts.name(m.peer);
+        v.line(1, "%s %02X%02X %s", m.state == Message::Received ? "<" : ">",
+               m.node[0], m.node[1], name ? name : "DM");
+      } else
+        v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
       for (unsigned i = 0; i < 3; ++i)
         slice(v.rows[i + 2], m.body, pageOffset * 60 + i * 20, 20);
       const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
@@ -831,7 +925,8 @@ void render() {
         v.line(0, "%s", label);
       v.line(1, "%s %02X%02X..%02X%02X", tr("Node"), peer.id[0], peer.id[1],
              peer.id[6], peer.id[7]);
-      v.line(2, "#%s", peer.tag);
+      if (peer.tag[0])
+        v.line(2, "#%s", peer.tag);
       if (peer.hops != 255)
         v.line(3, "%s %u", tr("Hops"), peer.hops & 63);
       v.line(4, "DEL %s >%s",
@@ -852,7 +947,7 @@ void render() {
     v.line(5, "%s", tr("Up Emoji  OK Send"));
   if (status[0])
     v.line(5, "%s", status);
-  if (writing || (page == Page::Inbox && inbox.size)) {
+  if (writing || page == Page::Thread || (page == Page::Inbox && inbox.size)) {
     const char *text = writing ? editor.text() : inbox.newest(index).body;
     unsigned cursor = writing ? editor.cursor() : ~0u;
     MessageLayout layout(text, cursor);
@@ -927,13 +1022,15 @@ void direct(const uint8_t *key, const char *text) {
     memcpy(peer.key, key, 32);
     memcpy(peer.id, id, 8);
     peer.hops = 255;
-    strcpy(peer.tag, "DM");
+    peer.tag[0] = 0;
   }
-  auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
+  auto &m = inbox.incoming(rtc_clock.getCurrentTime(),
+                           page == Page::Inbox || (page == Page::Direct &&
+                                                   peerOrigin == Page::Inbox),
                            index, pageOffset);
   memcpy(m.node, id, 8);
   notifyLocal(localRecord.alerts.direct);
-  strcpy(m.tag, "DM");
+  inbox.bindDirect(m, key, i < peerCount ? peers[i].tag : nullptr);
   snprintf(m.body, sizeof(m.body), "%s", text);
   dirty = true;
 }
@@ -1004,7 +1101,9 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
   const char *tag = miohere::localTag(ch.name);
   if (!tag)
     return;
-  auto &m = inbox.incoming(rtc_clock.getCurrentTime(), page == Page::Inbox,
+  auto &m = inbox.incoming(rtc_clock.getCurrentTime(),
+                           page == Page::Inbox || (page == Page::Direct &&
+                                                   peerOrigin == Page::Inbox),
                            index, pageOffset);
   notifyLocal(localRecord.alerts.mask(tag) & Alerts::Message);
   memcpy(m.node, data + 4, 8);

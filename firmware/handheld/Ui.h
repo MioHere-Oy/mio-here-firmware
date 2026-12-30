@@ -96,6 +96,15 @@ public:
   }
 };
 struct Message {
+  bool privateChat = false;
+  uint8_t peer[32]{};
+  uint32_t serial = 0;
+  void bindPeer(const uint8_t *key, const char *origin) {
+    privateChat = true;
+    memcpy(peer, key, 32);
+    if (origin)
+      snprintf(tag, sizeof(tag), "%s", origin);
+  }
   bool unread = false;
   uint32_t timestamp = 0;
   uint8_t node[8]{};
@@ -112,6 +121,7 @@ struct Message {
 };
 template <unsigned N> class Inbox {
   Message entries[N]{};
+  uint32_t sequence = 0;
   unsigned next = 0;
 
 public:
@@ -119,6 +129,7 @@ public:
   Message &push() {
     auto &entry = entries[next];
     entry = Message{};
+    entry.serial = ++sequence;
     next = (next + 1) % N;
     if (size < N)
       ++size;
@@ -146,6 +157,17 @@ public:
   }
   Message &newest(unsigned index) {
     return entries[(next + N - 1 - index) % N];
+  }
+  void bindDirect(Message &target, const uint8_t *key, const char *heardTag) {
+    // Preserve the original local discovery context while a thread survives.
+    for (unsigned i = 1; i < size; ++i) {
+      const auto &prior = newest(i);
+      if (prior.privateChat && prior.tag[0] && !memcmp(prior.peer, key, 32)) {
+        heardTag = prior.tag;
+        break;
+      }
+    }
+    target.bindPeer(key, heardTag);
   }
   void acknowledge(uint32_t code) {
     if (!code)

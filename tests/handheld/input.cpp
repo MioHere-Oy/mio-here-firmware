@@ -2,6 +2,7 @@
 #include "Feeds.h"
 #include "Heatmap.h"
 #include "Preferences.h"
+#include "Threads.h"
 #include "Ui.h"
 #include <assert.h>
 #include <string.h>
@@ -181,6 +182,44 @@ int main() {
   assert(recent.remember(packetId) && !recent.remember(packetId));
   packetId[15] = 1;
   assert(recent.remember(packetId));
+  {
+    Inbox<5> messages;
+    Threads<5> chats;
+    uint8_t a[32] = {1}, b[32] = {1};
+    b[31] = 2;
+    assert(!chats.refresh(messages));
+    auto &channel = messages.push();
+    memcpy(channel.tag, "DM", 3);
+    assert(!chats.refresh(messages));
+    auto &old = messages.push();
+    messages.bindDirect(old, a, "trail");
+    old.unread = true;
+    assert(chats.refresh(messages) && chats.count == 1 && chats.unread == 1);
+    auto &other = messages.push();
+    messages.bindDirect(other, b, "trail");
+    assert(chats.refresh(messages) && chats.count == 2 && chats.choice == 1);
+    assert(chats.position() == 1);
+    auto &fresh = messages.push();
+    messages.bindDirect(fresh, a, "ski");
+    assert(!strcmp(fresh.tag, "trail"));
+    assert(chats.refresh(messages, Key::None, true) && chats.cursor == 1 &&
+           chats.position() == 2);
+    assert(chats.refresh(messages, Key::Up, true) && chats.position() == 0 &&
+           chats.length == 2);
+    assert(chats.refresh(messages, Key::Down) && chats.position() == 1 &&
+           chats.length == 1);
+    assert(chats.refresh(messages, Key::Up) && chats.unread == 1 && old.unread);
+    assert(chats.refresh(messages, Key::Down, true) && chats.position() == 2);
+    messages.push();
+    messages.push();
+    messages.push();
+    assert(!chats.refresh(messages, Key::None, true));
+    chats.reset();
+    assert(chats.refresh(messages) && chats.length == 1);
+    messages.push();
+    messages.push();
+    assert(!chats.refresh(messages));
+  }
   Inbox<2> history;
   unsigned position = 0, offset = 0;
   history.incoming(100, false, position, offset);

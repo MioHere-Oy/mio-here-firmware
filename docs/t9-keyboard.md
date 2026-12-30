@@ -128,6 +128,19 @@ remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
+## Private chats
+
+Chats groups the private items in the same 24-message ring by full public key.
+Up/down selects a conversation. Left edits its local label, Right inspects
+the key and OK opens the messages. Up/down then browses that peer only,
+left/right pages the body, OK replies and Back returns to the list.
+Opening the list does not mark messages read. Messages still shows all traffic.
+The optional Tag is local discovery context carried forward while the thread
+remains in memory. It is not a routing claim or a field in private packets.
+A newly arrived message does not redirect a selected reply. If the selected
+message rolls out of memory the reader returns to the list. No chat history
+is written to flash.
+
 ## Local contacts
 
 In Heard nodes press Left to save a label, then OK to confirm. Contacts
