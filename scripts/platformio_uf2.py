@@ -10,7 +10,8 @@ Import("env")
 
 root = Path(env.subst("$PROJECT_DIR"))
 package_uf2 = runpy.run_path(str(root / "scripts/build_firmware.py"))["package_uf2"]
-package_ota = runpy.run_path(str(root / "scripts/package_ota.py"))["package_ota"]
+ota = runpy.run_path(str(root / "scripts/package_ota.py"))
+package_ota = ota["package_ota"]
 
 
 def publish_uf2(source, target, env):
@@ -38,6 +39,8 @@ def publish_uf2(source, target, env):
     if env.GetProjectOption("custom_emit_uf2", "true").lower() == "false":
         package_ota(Path(env.subst("$BUILD_DIR")).resolve(), env.subst("$PIOENV"))
         return
+    ota["check_uf2_target"](Path(env.subst("$BUILD_DIR")).resolve(),
+                            env.subst("$PIOENV"), env.GetProjectOption("custom_uf2_name"))
     package_uf2(
         upstream,
         Path(env.subst("$BUILD_DIR")).resolve(),

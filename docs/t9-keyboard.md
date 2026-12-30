@@ -9,6 +9,28 @@ No phone backlog is added. The BLE product label remains MioHere T9. The hardwar
 query and OTA catalog key are MioHere T9 Keyboard and miohere_t9_keyboard.
 The OTA candidate is local only. Existing public catalogs do not offer this build.
 
+## Upgrade isolation
+
+The keyboard build reports MioHere T9 Keyboard in the 40-byte hardware
+field. The legacy T9 shares the scan name and UF2 family 0x239A0029.
+Only install firmware-t9-keyboard.uf2 on a confirmed keyboard board.
+A drag-and-drop bootloader cannot distinguish these models by family.
+Do not rename a legacy OTA or UF2 as a keyboard update.
+
+Before publishing UF2 and OTA outputs the build checks the compiled device
+query string against the selected target. The App checks the keyboard marker
+and compiled version in the OTA binary, compares a recovery UF2 against its
+exact payload, and checks hardware, device identity and version on reconnect.
+These are accidental mix-up checks. They do not authenticate a publisher
+or prove that a board running the wrong firmware is physically that model.
+
+Build miohere-card, miohere_t9_companion_ble and miohere_t9_keyboard together.
+In the App checkout run flutter test with
+--dart-define=T9_OTA_BUILD_ROOT=ABSOLUTE_FIRMWARE_BUILD_DIRECTORY
+and test/keyboard_ota_test.dart. The directory is the firmware .pio/build
+folder. This uses real application files and simulated reconnects. Physical
+DFU, storage preservation and recovery still require hardware acceptance.
+
 ## Controls
 
 Up/down select, OK opens or submits, Back returns, DEL deletes a character.

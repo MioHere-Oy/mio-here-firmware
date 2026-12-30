@@ -26,6 +26,26 @@ def application_version(binary):
     return versions.pop()[:-1].decode("ascii")
 
 
+def check_keyboard_target(binary, board):
+    # Both T9 variants share a UF2 family and BLE scan name. The board's
+    # device-query string must agree with the selected build environment.
+    keyboard = b"MioHere T9 Keyboard\x00" in binary
+    if keyboard != (board == "miohere_t9_keyboard") or (
+        keyboard and b"MioHere Card\x00" in binary
+    ):
+        raise ValueError("Keyboard T9 application and packaging target disagree")
+
+
+def check_uf2_target(build_dir, environment, name):
+    board, _ = BOARDS[environment]
+    if (name == "firmware-t9-keyboard.uf2") != (board == "miohere_t9_keyboard"):
+        raise ValueError("Keyboard T9 UF2 filename and packaging target disagree")
+    with zipfile.ZipFile(build_dir / "firmware.zip") as dfu:
+        if dfu.namelist().count("firmware.bin") != 1:
+            raise ValueError("Ambiguous DFU application")
+        check_keyboard_target(dfu.read("firmware.bin"), board)
+
+
 def package_ota(build_dir, environment):
     board, hardware = BOARDS[environment]
     with zipfile.ZipFile(build_dir / "firmware.zip") as source:
@@ -39,6 +59,7 @@ def package_ota(build_dir, environment):
             or manifest["manifest"]["application"]["dat_file"] != "firmware.dat"):
         raise ValueError("Expected Legacy DFU application files")
     binary = contents["firmware.bin"]
+    check_keyboard_target(binary, board)
     version = application_version(binary)
     if not 8 <= len(binary) <= APP_LIMIT - APP_START or len(binary) % 4:
         raise ValueError("Application does not fit its flash region")
