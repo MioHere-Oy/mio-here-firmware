@@ -1,5 +1,22 @@
 #include "Input.h"
+#include "Avatars.h"
 namespace handheld {
+bool Editor::insertEmoji(unsigned id) {
+  const char *token = emojiToken(id);
+  unsigned bytes = strlen(token);
+  if (!bytes || length_ + bytes >= sizeof(value_))
+    return false;
+  pending_ = Key::None;
+  memmove(value_ + cursor_ + bytes, value_ + cursor_, length_ - cursor_ + 1);
+  memcpy(value_ + cursor_, token, bytes);
+  cursor_ += bytes;
+  length_ += bytes;
+  return true;
+}
+static unsigned unit(const char *s) {
+  unsigned icon = emojiAt(s);
+  return icon ? strlen(emojiToken(icon)) : advance(s);
+}
 bool Editor::edit(Key key, uint32_t now, unsigned limit, bool finnish) {
   static const char *const letters[] = {" 0",   ".,?!1", "abc2",  "def3",
                                         "ghi4", "jkl5",  "mno6",  "pqrs7",
@@ -11,16 +28,15 @@ bool Editor::edit(Key key, uint32_t now, unsigned limit, bool finnish) {
   }
   if (key == Key::Left || key == Key::Right || key == Key::Del) {
     pending_ = Key::None;
-    unsigned start = cursor_;
-    if (cursor_) {
-      --start;
-      while (start && (value_[start] & 0xc0) == 0x80)
-        --start;
+    unsigned start = 0;
+    for (unsigned i = 0; i < cursor_;) {
+      start = i;
+      i += unit(value_ + i);
     }
     if (key == Key::Left)
       cursor_ = start;
     if (key == Key::Right && cursor_ < length_)
-      cursor_ += advance(value_ + cursor_);
+      cursor_ += unit(value_ + cursor_);
     if (key == Key::Del && cursor_) {
       memmove(value_ + start, value_ + cursor_, length_ - cursor_ + 1);
       length_ -= cursor_ - start;

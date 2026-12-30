@@ -1,6 +1,7 @@
 #pragma once
 #include "Alerts.h"
 #include "Feeds.h"
+#include "MioHereEmojiCatalog.h"
 #include "Preferences.h"
 #include "ihere/security/sha256_hmac.hpp"
 #include <stddef.h>
@@ -15,6 +16,12 @@ struct StoredOptions {
   uint8_t keys[8][32]{};
   Alerts alerts{};
   Reasons reasons{};
+  uint8_t avatar[2]{};
+  unsigned avatarId() const { return avatar[0] + 256u * avatar[1]; }
+  void setAvatar(unsigned id) {
+    avatar[0] = uint8_t(id);
+    avatar[1] = uint8_t(id >> 8);
+  }
   uint8_t checksum[32]{};
   void hash(uint8_t *out,
             size_t bytes = offsetof(StoredOptions, checksum)) const {
@@ -22,7 +29,7 @@ struct StoredOptions {
                                     bytes, out);
   }
   void encode(const Preferences &options, const Feeds &feeds, bool finnish) {
-    version = finnish ? 0x82 : 2;
+    version = finnish ? 0x83 : 3;
     preferences = options;
     count = feeds.count;
     memset(keys, 0, sizeof(keys));
@@ -32,14 +39,17 @@ struct StoredOptions {
   }
   bool decode(size_t size, Preferences &options, Feeds &feeds, bool &finnish) {
     const bool legacy = size == offsetof(StoredOptions, alerts) + 32;
-    if (!legacy && size != sizeof(*this))
+    const bool v2 = size == offsetof(StoredOptions, avatar) + 32;
+    if (!legacy && !v2 && size != sizeof(*this))
       return false;
     size_t payload = size - 32;
     const auto *stored = reinterpret_cast<const uint8_t *>(this) + payload;
     uint8_t check[32];
     hash(check, payload);
-    if ((version & 0x7f) != (legacy ? 1 : 2) || count > 8 ||
-        preferences.blockedCount > 32 || memcmp(stored, check, 32))
+    if ((version & 0x7f) != (legacy ? 1
+                             : v2   ? 2
+                                    : 3) ||
+        count > 8 || preferences.blockedCount > 32 || memcmp(stored, check, 32))
       return false;
     if (legacy) {
       static const Alerts defaults{};
@@ -47,6 +57,10 @@ struct StoredOptions {
       alerts = defaults;
       reasons = blank;
     }
+    if (legacy || v2)
+      setAvatar(0);
+    if (avatarId() >= MIOHERE_NODE_AVATAR_COUNT)
+      return false;
     if (!alerts.valid() || !reasons.valid())
       return false;
     for (auto &tag : preferences.advertised)

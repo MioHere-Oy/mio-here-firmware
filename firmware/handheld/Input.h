@@ -73,6 +73,7 @@ public:
     return mode_ == 0 ? "abc" : mode_ == 1 ? "ABC" : "123";
   }
   void clear() { *this = Editor{}; }
+  bool insertEmoji(unsigned id);
   bool edit(Key key, uint32_t now, unsigned limit = 120, bool finnish = false);
 };
 } // namespace handheld

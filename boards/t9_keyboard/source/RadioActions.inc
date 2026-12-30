@@ -83,6 +83,7 @@ bool introduce(const char *tag) {
   uint8_t data[68]{};
   header(data, 6);
   memcpy(data + 16, mesh->self_id.pub_key, 32);
+  memcpy(data + 48, localRecord.avatar, 2);
   data[50] = 1;
   data[51] = strlen(tag);
   memcpy(data + 52, tag, data[51]);

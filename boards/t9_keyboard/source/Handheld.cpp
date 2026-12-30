@@ -42,6 +42,8 @@ constexpr const char *routing[] = {"Max hops", "Path hash bytes",
                                    "Direct delay x1000"};
 enum class Page {
   Home,
+  Avatar,
+  Emoji,
   AlertsMenu,
   TagAlerts,
   Ignored,
@@ -71,7 +73,10 @@ bool discovery, companionConnected, dirty = true;
 char displayedTag[17]{};
 ScreenTimer screenTimer;
 char active[17]{}, status[rowBytes]{};
+AvatarPicker picker;
+Page composePage = Page::Channel;
 struct Peer {
+  uint16_t avatar = 0;
   Visits visits;
   uint8_t key[32], id[8], hops;
   char tag[17];
@@ -195,10 +200,10 @@ void send(bool dm) {
   editor.clear();
   go(Page::Inbox);
 }
-constexpr const char *home[] = {"Tag channels", "Messages",      "Heard nodes",
-                                "Discovery",    "Radio details", "Routing",
-                                "Signed feeds", "Language",      "Alerts",
-                                "Ignored nodes"};
+constexpr const char *home[] = {"Tag channels",  "Messages",      "Heard nodes",
+                                "Discovery",     "Radio details", "Routing",
+                                "Signed feeds",  "Language",      "Alerts",
+                                "Ignored nodes", "Avatar"};
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
     return constrain(value + step * factor, low, high);
@@ -225,6 +230,10 @@ void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
   if (k == Key::Back) {
+    if (page == Page::Emoji) {
+      page = composePage;
+      return;
+    }
     if (page == Page::CustomReason) {
       editor.clear();
       go(Page::Reason);
@@ -263,12 +272,12 @@ void key(Key k, uint32_t now) {
     return;
   }
   if (page == Page::Home) {
-    move(choice, 10, k);
+    move(choice, 11, k);
     if (k == Key::Ok) {
-      constexpr Page targets[] = {Page::Tags,   Page::Inbox,  Page::Nodes,
-                                  Page::Home,   Page::Device, Page::Settings,
-                                  Page::Feeds,  Page::Home,   Page::AlertsMenu,
-                                  Page::Ignored};
+      constexpr Page targets[] = {Page::Tags,    Page::Inbox,  Page::Nodes,
+                                  Page::Home,    Page::Device, Page::Settings,
+                                  Page::Feeds,   Page::Home,   Page::AlertsMenu,
+                                  Page::Ignored, Page::Avatar};
       if (choice == 7) {
         finnish = !finnish;
         if (persist())
@@ -286,9 +295,34 @@ void key(Key k, uint32_t now) {
       } else {
         if (choice == 5)
           tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
+        if (choice == 10)
+          picker = {localRecord.avatarId(), false};
         go(targets[choice]);
       }
     }
+  } else if (page == Page::Emoji) {
+    if (k == Key::Ok) {
+      if (!picker.id)
+        return;
+      page = composePage;
+      if (!editor.insertEmoji(picker.id))
+        show("Message full");
+    } else
+      picker.select(k);
+  } else if (page == Page::Avatar) {
+    if (k == Key::Ok) {
+      unsigned old = localRecord.avatarId();
+      localRecord.setAvatar(picker.id);
+      if (!persist()) {
+        localRecord.setAvatar(old);
+        return;
+      }
+      if (discovery)
+        nextAdvert = now;
+      go(Page::Home);
+      show("Avatar saved");
+    } else
+      picker.select(k);
   } else if (page == Page::Ignored && prefs.blockedCount) {
     move(choice, prefs.blockedCount, k);
     if (k == Key::Ok || k == Key::Del)
@@ -454,6 +488,12 @@ void key(Key k, uint32_t now) {
     editor.clear();
     go(Page::Channel);
   } else if (page == Page::Channel || page == Page::Direct) {
+    if (k == Key::Up) {
+      composePage = page;
+      picker = {1, false};
+      page = Page::Emoji;
+      return;
+    }
     if (k == Key::Ok)
       send(page == Page::Direct);
     else
@@ -463,10 +503,12 @@ void key(Key k, uint32_t now) {
     if (k == Key::Up || k == Key::Down)
       pageOffset = 0;
     const auto &m = inbox.newest(index);
-    if (k == Key::Right && pageOffset + 60 < glyphs(m.body))
-      pageOffset += 60;
+    MessageLayout layout(m.body);
+    unsigned pages = layout.mixed ? layout.pages : (glyphs(m.body) + 59) / 60;
+    if (k == Key::Right && pageOffset + 1 < pages)
+      ++pageOffset;
     if (k == Key::Left && pageOffset)
-      pageOffset -= 60;
+      --pageOffset;
     if (k == Key::Ok) {
       if (strcmp(m.tag, "DM")) {
         strcpy(active, m.tag);
@@ -527,11 +569,15 @@ void key(Key k, uint32_t now) {
   }
 }
 void render() {
+  if (page == Page::Avatar || page == Page::Emoji) {
+    panel.picker(picker.id, finnish, status);
+    return;
+  }
   View v;
   v.finnish = finnish;
   if (page == Page::Home) {
-    const char *items[10];
-    for (unsigned i = 0; i < 10; ++i)
+    const char *items[11];
+    for (unsigned i = 0; i < 11; ++i)
       items[i] = tr(home[i]);
     char badge[rowBytes];
     if (inbox.unread()) {
@@ -539,7 +585,7 @@ void render() {
       items[1] = badge;
     }
     items[7] = finnish ? "Kieli: Suomi" : "Language: English";
-    v.menu("MioHere T9", items, 10, choice);
+    v.menu("MioHere T9", items, 11, choice);
     v.line(5, "%s  D:%s",
            miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
            discovery ? tr("on") : tr("off"));
@@ -679,7 +725,7 @@ void render() {
       auto &m = inbox.newest(index);
       v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
       for (unsigned i = 0; i < 3; ++i)
-        slice(v.rows[i + 2], m.body, pageOffset + i * 20, 20);
+        slice(v.rows[i + 2], m.body, pageOffset * 60 + i * 20, 20);
       const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
                              tr("Delivered"), tr("No confirmation")};
       m.unread = false;
@@ -708,9 +754,27 @@ void render() {
     v.line(2, "< %u >", values[choice]);
     v.line(5, tr("OK Save  Back Cancel"));
   }
+  const bool writing = page == Page::Channel || page == Page::Direct;
+  if (writing)
+    v.line(5, "%s", tr("Up Emoji  OK Send"));
   if (status[0])
     v.line(5, "%s", status);
-  panel.paint(v.rows, v.focus);
+  if (writing || (page == Page::Inbox && inbox.size)) {
+    const char *text = writing ? editor.text() : inbox.newest(index).body;
+    unsigned cursor = writing ? editor.cursor() : ~0u;
+    MessageLayout layout(text, cursor);
+    if (layout.mixed) {
+      panel.mixedText(v.rows, text, cursor,
+                      writing ? layout.caretPage : pageOffset, writing);
+      return;
+    }
+  }
+  unsigned avatar = 0;
+  if (page == Page::Nodes && peerCount)
+    avatar = peers[choice].avatar;
+  if (page == Page::Device)
+    avatar = localRecord.avatarId();
+  panel.paint(v.rows, v.focus, avatar);
 }
 } // namespace
 bool listening() { return mesh && miohere_issuance_ready(); }
@@ -783,6 +847,7 @@ void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops,
     auto &peer = peers[i];
     memcpy(peer.key, data + 16, 32);
     memcpy(peer.id, data + 4, 8);
+    peer.avatar = uint16_t(data[48]) | (uint16_t(data[49]) << 8);
     peer.hops = hops;
     memcpy(peer.tag, data + 52, data[51]);
     peer.tag[data[51]] = 0;

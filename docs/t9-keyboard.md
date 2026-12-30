@@ -48,6 +48,28 @@ Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw
 signer is not an institution endorsement. Removing one requires confirmation.
 Local feed keys, ignored IDs and sharing choices use a separate internal FS file.
 
+## Avatars and inline emoji
+
+Avatar opens the 1,849-entry emoji selector plus the default ID 0.
+Left/right move one entry, up/down move five, star/hash jump between groups,
+and digit keys enter an ID directly. OK saves the selection. The next allowed
+encrypted identity announcement includes the little-endian 16-bit ID. Selecting
+an avatar never enables discovery or adds shared Tags. The radio and phone
+maintain separate local preferences for the same node.
+
+Press Up in a channel or direct composer to insert an emoji. Back returns
+without changing the draft. Mixed text uses two rows with 16-pixel glyphs.
+The viewer pages with left/right. Unsupported characters outside the catalog
+and Latin-1 font use a question mark. Monochrome symbols can look identical
+when their originals differ by colour. Use the number and localized name
+in the picker to distinguish them.
+
+The checked-in font data is generated offline from the App catalog and
+[Google Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji).
+Run scripts/build_handheld_avatars.py with the pinned NotoEmoji variable TTF
+and the App lib/domain/node_avatar.dart as arguments. The generator requires
+freetype-py and uharfbuzz, neither of which is used on the device.
+
 ## Local alerts and ignored nodes
 
 Press Left on a selected Tag to toggle message sounds and new-node sounds
@@ -78,7 +100,7 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants, avatar editing,
+Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants,
 and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
@@ -86,10 +108,11 @@ keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
 ## Verification
 
-Compile tests/handheld/input.cpp with firmware/handheld/Input.cpp using C++17
-and -Ifirmware/handheld. Compile tests/handheld/storage.cpp with
+Compile each of tests/handheld/input.cpp and tests/handheld/avatars.cpp
+with firmware/handheld/Input.cpp and firmware/handheld/Avatars.cpp using
+C++17 and include directories firmware/handheld and firmware/common. Compile tests/handheld/storage.cpp with
 firmware/issuance/src/security/sha256_hmac.cpp and both firmware/handheld
-and firmware/issuance/include on the include path. The test
+and firmware/issuance/include plus firmware/common on the include path. The test
 checks input timing, rollover, matrix numbering, bounds, consent, mute policy,
 feed framing and ACK state. Its injected feed verifier tests dispatch only.
 For Card regression, save a clean baseline firmware.zip, rebuild with identical

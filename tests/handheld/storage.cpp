@@ -28,8 +28,19 @@ int main() {
   record.reasons.rows[0].kind = Reasons::Other;
   memcpy(record.reasons.rows[0].note, "custom", 7);
   record.encode(prefs, feeds, fi);
+  record.setAvatar(1849);
+  record.encode(prefs, feeds, fi);
   StoredOptions copy = record;
   assert(copy.decode(sizeof(copy), prefs, feeds, fi));
+  assert(copy.avatarId() == 1849 && copy.avatar[0] == 57 &&
+         copy.avatar[1] == 7);
+  StoredOptions v2 = record;
+  v2.version = 0x82;
+  auto bytes = reinterpret_cast<uint8_t *>(&v2);
+  v2.hash(bytes + offsetof(StoredOptions, avatar),
+          offsetof(StoredOptions, avatar));
+  assert(v2.decode(offsetof(StoredOptions, avatar) + 32, prefs, feeds, fi));
+  assert(v2.avatarId() == 0 && fi && !v2.alerts.mask("trail"));
   assert(!copy.alerts.mask("trail") &&
          !strcmp(copy.reasons.rows[0].note, "custom"));
   copy.alerts.direct ^= 1;

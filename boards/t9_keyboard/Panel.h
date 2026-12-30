@@ -1,5 +1,7 @@
 #pragma once
+#include "Avatars.h"
 #include "Input.h"
+#include "MessageLayout.h"
 #include "Text.h"
 #include <Arduino.h>
 #include <U8g2lib.h>
@@ -121,7 +123,51 @@ public:
           oled.drawPixel(124 + x, y + 11);
     oled.sendBuffer();
   }
-  void paint(const char rows[6][rowBytes], int focus) {
+  void mixedText(const char rows[6][rowBytes], const char *text,
+                 unsigned cursor, unsigned page, bool editing) {
+    if (!screen)
+      return;
+    oled.clearBuffer();
+    oled.drawUTF8(1, 9, rows[0]);
+    if (!editing)
+      oled.drawUTF8(1, 19, rows[1]);
+    MessageLayout layout(
+        text, cursor, page,
+        [&](unsigned x, unsigned line, unsigned id, const char *latin) {
+          int y = (editing ? 11 : 20) + int(line) * 16;
+          if (id)
+            oled.drawXBMP(1 + x, y, 16, 16, avatarPicture(id));
+          else
+            oled.drawUTF8(1 + x, y + 11, latin);
+        });
+    if (editing)
+      oled.drawUTF8(1, 51, rows[4]);
+    oled.drawUTF8(1, 62, rows[5]);
+    oled.sendBuffer();
+  }
+  void picker(unsigned id, bool fi, const char *status) {
+    if (!screen)
+      return;
+    oled.clearBuffer();
+    char title[rowBytes];
+    snprintf(title, sizeof(title), "%s %u/%u", fi ? "Kuvake" : "Avatar", id,
+             avatarCount - 1);
+    oled.drawUTF8(1, 9, title);
+    for (int i = -2; i <= 2; ++i) {
+      unsigned n = (int(id) + int(avatarCount) + i) % int(avatarCount);
+      int x = 56 + 24 * i;
+      oled.drawXBMP(x, 17, 16, 16, avatarPicture(n));
+    }
+    oled.drawFrame(53, 14, 22, 22);
+    slice(title, avatarName(id, fi), 0, 21);
+    oled.drawUTF8(1, 48, title);
+    oled.drawUTF8(1, 61,
+                  *status ? status
+                  : fi    ? "*# Ryhmä  OK Valitse"
+                          : "*# Group   OK Select");
+    oled.sendBuffer();
+  }
+  void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0) {
     if (!screen)
       return;
     oled.clearBuffer();
@@ -132,6 +178,12 @@ public:
       }
       oled.drawUTF8(1, i * 10 + 9, rows[i]);
       oled.setDrawColor(1);
+    }
+    if (avatar) {
+      oled.setDrawColor(0);
+      oled.drawBox(110, 1, 18, 18);
+      oled.setDrawColor(1);
+      oled.drawXBMP(111, 2, 16, 16, avatarPicture(avatar));
     }
     oled.sendBuffer();
   }

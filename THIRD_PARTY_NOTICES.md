@@ -21,3 +21,13 @@ do not relabel framework/SDK blobs as MioHere's MIT code.
 
 The build scripts pin dependency sources. Hardware designs, operational issuer
 material and internal validation captures are not dependencies and are not distributed.
+
+## Keyboard T9 only
+
+The handheld catalog uses Unicode emoji and CLDR names under the
+[Unicode License V3](licenses/Unicode-3.0.txt). Its 16-pixel glyphs were
+rasterized from [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji),
+copyright 2013 Google LLC, under the [SIL Open Font License 1.1](licenses/NotoEmoji-OFL.txt).
+The generated glyph data retains those terms. The keyboard target links
+[U8g2](https://github.com/olikraus/u8g2) 2.36.18 and its included 6x10
+font. Preserve upstream library and font notices with binary distributions.
