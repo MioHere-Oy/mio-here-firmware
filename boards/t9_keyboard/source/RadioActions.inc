@@ -29,9 +29,8 @@ int findChannel(const char *name, bool create) {
     hash.finalize(item.channel.secret, 16);
   } else
     miohere_private_transport_key(item.channel.secret);
-  if (!mesh->setChannel(empty, item))
-    return -1;
-  store.saveChannels(mesh);
+  if (!commitChannel(*mesh, empty, item))
+    return -2;
   return empty;
 }
 unsigned tags(char names[][17]) {

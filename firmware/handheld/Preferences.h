@@ -32,6 +32,15 @@ struct Preferences {
       }
     return false;
   }
+  template <class Save> bool commitShare(const char *tag, Save save) {
+    const auto before = *this;
+    if (!toggleShare(tag))
+      return false;
+    if (save())
+      return true;
+    *this = before;
+    return false;
+  }
   bool ignores(const uint8_t *id) const {
     for (unsigned i = 0; i < blockedCount; ++i)
       if (!memcmp(blocked[i], id, 8))

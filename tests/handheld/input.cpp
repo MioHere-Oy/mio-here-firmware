@@ -94,6 +94,15 @@ int main() {
   View view;
   view.compose(e, "Message", 120);
   assert(view.rows[3][19] == '_');
+  Preferences consent;
+  assert(!consent.commitShare("trail", [] { return false; }) &&
+         !consent.shares("trail"));
+  assert(consent.commitShare("trail", [] { return true; }) &&
+         consent.shares("trail"));
+  assert(!consent.commitShare("trail", [] { return false; }) &&
+         consent.shares("trail"));
+  assert(consent.commitShare("trail", [] { return true; }) &&
+         !consent.shares("trail"));
   Preferences privacy;
   assert(!privacy.shares("hiking"));
   assert(privacy.toggleShare("hiking") && privacy.shares("hiking"));

@@ -1,19 +1,21 @@
 #pragma once
+#include "CheckedFile.h"
 #include "StoredOptions.h"
 #include <InternalFileSystem.h>
 namespace handheld {
 struct LocalRecord : StoredOptions {
   bool save(const Preferences &options, const Feeds &feeds, bool finnish) {
     encode(options, feeds, finnish);
-    InternalFS.remove("/t9.tmp");
-    auto file =
-        InternalFS.open("/t9.tmp", Adafruit_LittleFS_Namespace::FILE_O_WRITE);
-    if (!file)
-      return false;
-    bool ok = file.write((const uint8_t *)this, sizeof(*this)) == sizeof(*this);
-    file.flush();
-    file.close();
-    return ok && InternalFS.rename("/t9.tmp", "/t9.ui");
+    using namespace Adafruit_LittleFS_Namespace;
+    return writeChecked(
+        InternalFS, "/t9.tmp", "/t9.ui", FILE_O_READ, FILE_O_WRITE,
+        sizeof(*this), [this](size_t pos, uint8_t *out, size_t capacity) {
+          size_t n = sizeof(*this) - pos;
+          if (n > capacity)
+            n = capacity;
+          memcpy(out, reinterpret_cast<const uint8_t *>(this) + pos, n);
+          return n;
+        });
   }
   bool load(Preferences &options, Feeds &feeds, bool &finnish) {
     if (!InternalFS.exists("/t9.ui"))

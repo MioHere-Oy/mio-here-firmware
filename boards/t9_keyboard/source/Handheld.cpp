@@ -161,6 +161,32 @@ bool persist() {
   show("Storage error");
   return false;
 }
+} // namespace
+bool commitChannel(MyMesh &radio, int slot, const ChannelDetails &next) {
+  using namespace Adafruit_LittleFS_Namespace;
+  auto *fs = store.getSecondaryFS();
+  if (!fs)
+    return false;
+  ChannelDetails old{};
+  if (!radio.getChannel(slot, old) || !memchr(old.name, 0, sizeof(old.name)) ||
+      !memchr(next.name, 0, sizeof(next.name)))
+    return false;
+  // A withdrawn selection stays withdrawn if the channel write fails.
+  // The same rule applies when the paired phone replaces a slot.
+  if (strcmp(old.name, next.name)) {
+    const char *tag = miohere::localTag(old.name);
+    if (tag && prefs.shares(tag) && !prefs.commitShare(tag, persist)) {
+      discovery = false;
+      return false;
+    }
+  }
+  return updateSlot<MAX_GROUP_CHANNELS>(
+      radio, slot, next, [&](size_t bytes, auto source) {
+        return writeChecked(*fs, "/t9ch.tmp", "/channels2", FILE_O_READ,
+                            FILE_O_WRITE, bytes, source);
+      });
+}
+namespace {
 void block(unsigned kind, const char *note) {
   if (prefs.ignores(recipient.id)) {
     go(Page::Ignored);
@@ -659,12 +685,14 @@ void key(Key k, uint32_t now) {
     }
     if (choice && choice <= n && k == Key::Star) {
       const char *tag = names[choice - 1];
-      if (!prefs.toggleShare(tag))
-        show("Max 4 shared Tags");
-      else
-        show(prefs.shares(tag) ? "Share if discovery" : "No longer shared");
-      if (!persist())
-        discovery = false;
+      if (!prefs.commitShare(tag, persist)) {
+        if (!status[0])
+          show("Max 4 shared Tags");
+        else
+          discovery = false;
+        return;
+      }
+      show(prefs.shares(tag) ? "Share if discovery" : "No longer shared");
       nextAdvert = now;
     }
     if (choice && choice <= n && k == Key::Del) {
@@ -803,14 +831,14 @@ void key(Key k, uint32_t now) {
       return;
     }
     int slot = findChannel(name, false);
-    if (slot >= 0 && mesh->setChannel(slot, ChannelDetails{})) {
-      store.saveChannels(mesh);
-      if (prefs.shares(active))
-        prefs.toggleShare(active);
-      go(Page::Tags);
-      persist();
-    } else
+    if (slot < 0) {
       show("Channel changed");
+      return;
+    }
+    if (commitChannel(*mesh, slot, ChannelDetails{}))
+      go(Page::Tags);
+    else
+      show("Storage error");
   } else if (page == Page::Add) {
     if (k != Key::Ok) {
       editor.edit(k, now, 16);
@@ -822,8 +850,13 @@ void key(Key k, uint32_t now) {
     }
     char name[32];
     snprintf(name, sizeof(name), "#miohere-tag-%s", editor.text());
-    if (findChannel(discoveryName, true) < 0 || findChannel(name, true) < 0) {
-      show(companionConnected ? "Disconnect to add" : "Channel table full");
+    int result = findChannel(discoveryName, true);
+    if (result >= 0)
+      result = findChannel(name, true);
+    if (result < 0) {
+      show(result == -2         ? "Storage error"
+           : companionConnected ? "Disconnect to add"
+                                : "Channel table full");
       return;
     }
     history.reset();

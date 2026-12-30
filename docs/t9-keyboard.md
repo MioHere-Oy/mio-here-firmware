@@ -233,6 +233,27 @@ request explicitly and validate its connection generation and frame length.
 Compile tests/handheld/report.cpp and pass an optional output path to write
 the synthetic vector for the App test via --dart-define=T9_REPORT_VECTOR=PATH.
 
+## Keyboard-only storage commits
+
+The local options record uses InternalFS at 0xED000 (28 KiB). The existing
+channel table uses ExtraFS at 0xD4000 (100 KiB). Neither region includes
+the issuance area [0xCC000, 0xD4000). A write first replaces a stale
+temporary file and checks that the new file opens empty. After closing,
+the implementation reopens it and checks its length and every byte before
+renaming it over the live file. Channel changes restore the previous RAM
+slot on failure. Withdrawal of local discovery consent is saved first,
+including on paired phone slot replacement. If the channel write then fails,
+the previous channel remains available with discovery consent withdrawn.
+No cross-filesystem atomicity is assumed.
+
+For tests/handheld/checked_file.cpp compile lfs.c and lfs_util.c as C from
+the pinned Adafruit_LittleFS/src/littlefs folder and link the objects into
+the C++17 test. Include that folder, firmware/handheld, firmware/common and
+firmware/issuance/include. The test remounts snapshots after logical block
+operations and exercises failed rename and full storage. It does not emulate
+the physical page cache, partial hardware writes or actual BLE bond records.
+Verify power loss, reboot and bond survival on the board before release.
+
 ## Panel fault handling
 
 Keyboard builds alone compile a private copy of the pinned nRF52 Wire

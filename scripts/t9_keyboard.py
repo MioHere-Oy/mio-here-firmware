@@ -87,6 +87,11 @@ anchor = '    _listener->onACKRecv(ack_crc);'
 ack = body.index(anchor)
 pos = body.rindex('if (_listener)',0,ack)
 body = body[:pos] + 'uint32_t localAck; memcpy(&localAck, data, 4); handheld::ack(localAck);\n  ' + body[pos:]
+# Both companion and keypad writes share the keyboard-only checked commit.
+replace_once("if(!setChannel(channel_idx,channel) || !getChannel(channel_idx,channel)) {writeErrFrame(ERR_CODE_BAD_STATE);return;}\n        saveChannels();",
+             "if(!handheld::commitChannel(*this,channel_idx,channel) || !getChannel(channel_idx,channel)) {writeErrFrame(ERR_CODE_BAD_STATE);return;}")
+replace_once("if (setChannel(channel_idx, channel)) {\n      saveChannels();",
+             "if (handheld::commitChannel(*this, channel_idx, channel)) {")
 dest = out / 'KeyboardMesh.cpp'
 content = '#include "KeyboardHooks.h"\n' + body
 if not dest.exists() or dest.read_text(encoding='utf-8') != content:
