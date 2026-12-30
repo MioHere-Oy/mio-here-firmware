@@ -357,6 +357,27 @@ never enter this view, even when their discovery context matches the Tag.
 Selection follows a message serial, not its ring index. Eviction returns
 the reader to the Tag list. The same 24 RAM slots serve all readers.
 
+## Standalone direct reception
+
+Only the keyboard build compiles KeyboardBase.cpp instead of BaseChatMesh.cpp.
+Native contacts have priority in the existing bounded MeshCore peer search.
+Unused candidate slots can also match full public keys in saved labels and
+recent Tag introductions. The sender hint only narrows the candidate list.
+MeshCore still performs its native authentication before dispatch. Temporary
+candidates are limited to plain direct messages, never inserted into the
+phone contact database or forwarded to the phone as ambiguous prefixes.
+Both sides must know each other's public keys. With discovery disabled, a
+peer without the key may be unable to receive a first message.
+
+A synchronized, authorized T9 can accept a private message locally without
+a phone lease. Locally ignored senders are not admitted by the standalone
+path. An independently active phone retains its own acceptance policy.
+Local ACKs return the matched full-key contact to MeshCore for normal
+timeout and retransmission handling. Ambiguous pending local ACKs do not
+mark multiple conversations delivered. Run tests/handheld/direct_dispatch.py
+with the generated MeshCore root after building to exercise the generated
+receive branches. This does not replace two-radio testing.
+
 ## Private chats
 
 Chats groups the private items in the same 24-message ring by full public key.

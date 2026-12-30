@@ -86,7 +86,12 @@ replace_once(anchor, """if (txt_type != TXT_TYPE_PLAIN || !miohere_issuance_read
 anchor = '    _listener->onACKRecv(ack_crc);'
 ack = body.index(anchor)
 pos = body.rindex('if (_listener)',0,ack)
-body = body[:pos] + 'uint32_t localAck; memcpy(&localAck, data, 4); handheld::ack(localAck);\n  ' + body[pos:]
+body = body[:pos] + 'uint32_t localAck; memcpy(&localAck, data, 4); const auto* t9Peer=handheld::ack(localAck);\n  ' + body[pos:]
+replace_once("  return checkConnectionsAck(data);", """  if (t9Peer) {
+    auto *peer=lookupContactByPubKey(t9Peer, PUB_KEY_SIZE);
+    if (peer) return peer;
+  }
+  return checkConnectionsAck(data);""")
 # Both companion and keypad writes share the keyboard-only checked commit.
 replace_once("if(!setChannel(channel_idx,channel) || !getChannel(channel_idx,channel)) {writeErrFrame(ERR_CODE_BAD_STATE);return;}\n        saveChannels();",
              "if(!handheld::commitChannel(*this,channel_idx,channel) || !getChannel(channel_idx,channel)) {writeErrFrame(ERR_CODE_BAD_STATE);return;}")
@@ -96,6 +101,15 @@ dest = out / 'KeyboardMesh.cpp'
 content = '#include "KeyboardHooks.h"\n' + body
 if not dest.exists() or dest.read_text(encoding='utf-8') != content:
     dest.write_text(content, encoding='utf-8')
+
+# The shared base rejects direct text before queueMessage when no phone is
+# listening. Compile a keyboard-only variant, leaving the original untouched.
+base = src.parent.parent / "src/helpers/BaseChatMesh.cpp"
+profile = runpy.run_path(str(root / "scripts/t9_direct.py"))["profile"]
+content = profile(base.read_text(encoding="utf-8"))
+dest = out / "KeyboardBase.cpp"
+if not dest.exists() or dest.read_text(encoding="utf-8") != content:
+    dest.write_text(content, encoding="utf-8")
 
 # Keep portable UI implementations in their own translation units.
 for path in (root / "firmware/handheld").glob("*.cpp"):

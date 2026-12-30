@@ -171,14 +171,22 @@ public:
     }
     target.bindPeer(key, heardTag);
   }
-  void acknowledge(uint32_t code) {
+  const uint8_t *acknowledge(uint32_t code) {
     if (!code)
-      return;
+      return nullptr;
+    Message *match = nullptr;
     for (unsigned i = 0; i < size; ++i) {
       auto &m = newest(i);
-      if (m.state == Message::Pending && m.ack == code)
-        m.state = Message::Delivered;
+      if (m.state != Message::Pending || m.ack != code)
+        continue;
+      if (match)
+        return nullptr;
+      match = &m;
     }
+    if (!match)
+      return nullptr;
+    match->state = Message::Delivered;
+    return match->privateChat ? match->peer : nullptr;
   }
   void expire(uint32_t now) {
     for (unsigned i = 0; i < size; ++i) {

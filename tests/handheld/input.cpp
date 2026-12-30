@@ -406,6 +406,21 @@ int main() {
   assert(position == 1 && offset == 0 && history.unread() == 2);
   history.push();
   assert(history.unread() == 1);
+  Inbox<2> pending;
+  uint8_t recipientA[32] = {1}, recipientB[32] = {2};
+  for (unsigned i = 0; i < 2; ++i) {
+    auto &msg = pending.push();
+    msg.bindPeer(i ? recipientB : recipientA, nullptr);
+    msg.ack = 72;
+    msg.state = Message::Pending;
+  }
+  assert(!pending.acknowledge(72));
+  assert(pending.newest(0).state == Message::Pending &&
+         pending.newest(1).state == Message::Pending);
+  pending.newest(0).ack = 73;
+  assert(!memcmp(pending.acknowledge(72), recipientA, 32));
+  assert(!pending.acknowledge(72));
+  assert(!memcmp(pending.acknowledge(73), recipientB, 32));
   Inbox<2> box;
   auto &m = box.push();
   m.state = Message::Pending;

@@ -1,4 +1,5 @@
 #include "AreaReceiver.h"
+#include "DirectKeys.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
 #include "KeyboardHooks.h"
@@ -1655,15 +1656,35 @@ size_t takeReport(uint8_t *out, size_t capacity) {
   return n;
 }
 bool listening() { return mesh && miohere_issuance_ready(); }
-void ack(uint32_t code) {
-  inbox.acknowledge(code);
-  dirty = true;
+const uint8_t *ack(uint32_t code) {
+  const auto *peer = inbox.acknowledge(code);
+  if (peer)
+    dirty = true;
+  return peer;
 }
-void direct(const uint8_t *key, const char *text) {
+bool acceptDirect(const uint8_t *key) {
+  if (!storeReady || !listening() || !memcmp(key, mesh->self_id.pub_key, 32))
+    return false;
   uint8_t id[8];
   digest(key, id);
-  if (prefs.ignores(id))
+  return !prefs.ignores(id);
+}
+unsigned directKeys(const uint8_t *hint, uint8_t (*dest)[32],
+                    unsigned capacity) {
+  static_assert(PATH_HASH_SIZE == 1 && PUB_KEY_SIZE == 32,
+                "Check MeshCore peer lookup");
+  if (!storeReady || !mesh)
+    return 0;
+  return collectKeys(peers, localRecord.contacts, mesh->self_id.pub_key, *hint,
+                     dest, capacity, [](const uint8_t *key) {
+                       return mesh->lookupContactByPubKey(key, 32) != nullptr;
+                     });
+}
+void direct(const uint8_t *key, const char *text) {
+  if (!acceptDirect(key))
     return;
+  uint8_t id[8];
+  digest(key, id);
   auto &peer = peers.hear(key, id, pinnedPeer());
   auto &m = inbox.incoming(rtc_clock.getCurrentTime(),
                            page == Page::Inbox || (page == Page::Direct &&
