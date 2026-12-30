@@ -100,6 +100,12 @@ public:
     *dest = next;
     return true;
   }
+  template <class Visit>
+  void areas(const char *tag, uint32_t now, Visit visit) const {
+    for (const auto &e : entries)
+      if (fresh(e, now) && e.active && e.matches(tag))
+        visit(e.area);
+  }
   void forget(const uint8_t *id) {
     for (auto &e : entries)
       if (e.used && !memcmp(e.id, id, 8))

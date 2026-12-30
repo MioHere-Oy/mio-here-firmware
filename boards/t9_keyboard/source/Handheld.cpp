@@ -44,6 +44,9 @@ Preferences prefs;
 Feeds feeds;
 BulletinCursor bulletin;
 Heatmap heat;
+MapSheet sheet;
+int mapLeft = 68, mapTop = 108;
+bool overlay = false;
 AreaReceiver gps;
 bool previewShown = false;
 constexpr unsigned zooms[] = {1, 5, 10, 20};
@@ -73,6 +76,8 @@ enum class Page {
   CustomReason,
   Unignore,
   Heat,
+  MapView,
+  EraseMap,
   AreaSetup,
   AreaWait,
   Withdraw,
@@ -263,11 +268,11 @@ void send(bool dm) {
     go(Page::TagReader);
   }
 }
-constexpr const char *home[] = {"Tag channels",  "Messages",      "Heard nodes",
-                                "Discovery",     "Radio details", "Routing",
-                                "Signed feeds",  "Language",      "Alerts",
-                                "Ignored nodes", "Avatar",        "Contacts",
-                                "Chats",         "Withdraw area"};
+constexpr const char *home[] = {
+    "Tag channels",  "Messages",      "Heard nodes",  "Discovery",
+    "Radio details", "Routing",       "Signed feeds", "Language",
+    "Alerts",        "Ignored nodes", "Avatar",       "Contacts",
+    "Chats",         "Withdraw area", "Offline map"};
 constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
@@ -306,6 +311,14 @@ void key(Key k, uint32_t now) {
     if (page == Page::AreaWait || page == Page::AreaSetup) {
       gps.cancel();
       go(Page::Heat);
+      return;
+    }
+    if (page == Page::EraseMap) {
+      page = Page::MapView;
+      return;
+    }
+    if (page == Page::MapView) {
+      go(overlay ? Page::Heat : Page::Home);
       return;
     }
     if (page == Page::ReportWait || page == Page::ReportConsent) {
@@ -410,7 +423,7 @@ void key(Key k, uint32_t now) {
           Page::Tags,       Page::Inbox,    Page::Nodes,  Page::Home,
           Page::Device,     Page::Settings, Page::Feeds,  Page::Home,
           Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList,
-          Page::Chats,      Page::Withdraw};
+          Page::Chats,      Page::Withdraw, Page::MapView};
       static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
                     "Home menu mapping");
       if (choice == 7) {
@@ -434,6 +447,8 @@ void key(Key k, uint32_t now) {
           picker = {localRecord.avatarId(), false};
         if (targets[choice] == Page::Chats)
           chats.reset();
+        if (targets[choice] == Page::MapView)
+          overlay = false;
         go(targets[choice]);
       }
     }
@@ -717,7 +732,47 @@ void key(Key k, uint32_t now) {
     gps.cancel();
     go(Page::Tags);
     show("Area queued");
+  } else if (page == Page::EraseMap && k == Key::Ok) {
+    sheet.clear();
+    go(Page::Home);
+    show("Map removed");
+  } else if (page == Page::MapView && sheet.loaded()) {
+    if (k == Key::Del) {
+      page = Page::EraseMap;
+      return;
+    }
+    if ((k == Key::Ok || k == Key::Star) && sheet.count()) {
+      choice = k == Key::Ok  ? choice % sheet.count() + 1
+               : choice <= 1 ? sheet.count()
+                             : choice - 1;
+      auto p = sheet.place(choice - 1);
+      mapLeft = constrain(int(p[0]) - 60, 0, 136);
+      mapTop = constrain(int(p[1]) - 20, 0, 216);
+    }
+    if (k == Key::Left || k == Key::Right || k == Key::Up || k == Key::Down) {
+      choice = 0;
+      mapLeft = constrain(mapLeft + (k == Key::Right  ? 32
+                                     : k == Key::Left ? -32
+                                                      : 0),
+                          0, 136);
+      mapTop = constrain(mapTop + (k == Key::Down ? 16
+                                   : k == Key::Up ? -16
+                                                  : 0),
+                         0, 216);
+    }
   } else if (page == Page::Heat) {
+    if (k == Key::Hash && sheet.loaded()) {
+      overlay = true;
+      go(Page::MapView);
+      heat.areas(active, rtc_clock.getCurrentTime(), [](const Area &a) {
+        int x, y;
+        if (sheet.project(a.latitude(), a.longitude(), x, y)) {
+          mapLeft = constrain(x - 60, 0, 136);
+          mapTop = constrain(y - 20, 0, 216);
+        }
+      });
+      return;
+    }
     if (k == Key::Ok) {
       go(Page::AreaSetup);
       choice = 1;
@@ -1212,12 +1267,45 @@ void render() {
       v.line(4, "%s", tr("Finding GPS fix"));
       v.line(5, "%s", tr("Back Cancel"));
     }
+  } else if (page == Page::EraseMap) {
+    v.line(0, "%s", tr("Remove offline map?"));
+    v.line(5, "%s", tr("OK Remove  Back No"));
+  } else if (page == Page::MapView) {
+    if (!sheet.loaded()) {
+      v.line(0, "%s", tr("Offline map"));
+      v.line(2, "%s", tr("Open map in App"));
+      v.line(3, "%s", tr("Map tools > Copy"));
+      v.line(5, "%s", tr("Back Home"));
+    } else {
+      uint8_t grid[4][20]{};
+      if (overlay)
+        heat.areas(active, rtc_clock.getCurrentTime(), [&](const Area &a) {
+          int x, y;
+          if (!sheet.project(a.latitude(), a.longitude(), x, y))
+            return;
+          x -= mapLeft;
+          y -= mapTop;
+          if (unsigned(x) < 120 && unsigned(y) < 40)
+            ++grid[y / 10][x / 6];
+        });
+      if (choice && choice <= sheet.count())
+        v.line(0, "%s",
+               reinterpret_cast<const char *>(sheet.place(choice - 1) + 2));
+      else if (overlay)
+        v.line(0, "#%s", active);
+      else
+        v.line(0, "%s", tr("Offline map"));
+      v.line(5, "©OSM  OK/* POI  DEL");
+      panel.density(v.rows, grid, &sheet, mapLeft, mapTop, choice);
+      return;
+    }
   } else if (page == Page::Heat) {
     uint8_t grid[4][20]{};
     auto count =
         heat.project(active, rtc_clock.getCurrentTime(), zooms[choice], grid);
     v.line(0, "#%s", active);
-    v.line(5, "<%ukm> %u %s", zooms[choice], count, tr("OK Area"));
+    v.line(5, "<%ukm> %u %s", zooms[choice], count,
+           tr(sheet.loaded() ? "#Map OK" : "OK Area"));
     if (count) {
       panel.density(v.rows, grid);
       return;
@@ -1484,6 +1572,19 @@ static uint8_t savePublisher(const uint8_t *p, size_t size, bool local) {
   dirty = true;
   return 0;
 }
+int mapChunk(const uint8_t *data, size_t size) {
+  if (!companionConnected || !miohere_issuance_ready())
+    return -1;
+  auto result = sheet.write(data, size, millis(), linkGeneration());
+  if (result >= 0 && data[2]) {
+    mapLeft = 68;
+    mapTop = 108;
+    if (page == Page::MapView || page == Page::EraseMap)
+      go(Page::MapView);
+    dirty = true;
+  }
+  return result;
+}
 size_t takeReport(uint8_t *out, size_t capacity) {
   if (page != Page::ReportWait)
     return 0;
@@ -1626,6 +1727,7 @@ void tick(MyMesh &radio, bool connected) {
     go(Page::Sender);
     show("Sharing cancelled");
   }
+  sheet.expire(now, linkGeneration(), connected);
   auto k = panel.poll(now);
   const auto action = screenTimer.update(now, k);
   if (action == ScreenTimer::Sleep) {

@@ -19,7 +19,7 @@ usable. Keyboard actions check the displayed Tag before acting on a selected row
 Right on a Tag opens a relative density view of received coarse areas. Left/right
 change the display scale (1, 5, 10 or 20 km per cell). The view centres on the
 most recently received matching area and uses a dithered intensity scale. It
-contains no street basemap. At most 64 latest observations are kept in memory
+can switch to a transferred street basemap with hash. At most 64 latest observations are kept in memory
 for 15 minutes, including withdrawals to prevent stale reappearance.
 The screen sleeps after 60 seconds of inactivity. The wake press is consumed
 without triggering the selected action, while radio processing continues. A maximum of four names can be selected.
@@ -173,7 +173,7 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-GPS does not set the clock. The offline basemap, verification of issuer endorsements outside the built-in directory,
+GPS does not set the clock. Verification of issuer endorsements outside the built-in directory
 and independent recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
@@ -242,6 +242,36 @@ U3 TXD feeds P0.15 and the receiver emits NMEA at 9600 baud. Check UART
 polarity, power-down current, cold start, cancellation, RF delivery and
 withdrawal on hardware before release. Compile tests/handheld/area.cpp with
 C++17 and firmware/handheld on the include path for the parser and grid tests.
+
+## TMAP offline sheet
+
+Connect the authorized keyboard radio. In the App, open a local TMAP
+package, pan to the desired area and select Map tools > Copy area to T9.
+Zoom 14 or closer uses street detail. Lower zooms use the regional view.
+Review the transfer before confirming. The saved region discloses the chosen
+map area to the paired radio. It includes no phone markers, device fixes,
+messages or heat observations. Four adjacent TMAP tiles around the nearest
+tile corner become a 256 by 256 monochrome sheet with at most 32 named
+places. Tile colors are optimized for the Helsinki package. This is an
+orientation aid with limited coverage, not a street navigation system.
+
+After disconnecting, open Offline map. Arrows pan. OK and star select the
+next and previous place. DEL then OK removes the sheet. From a Tag's heat
+view, hash opens the sheet with the Tag's locally received coarse areas.
+Only observations within the sheet and viewport appear. The map is held
+in RAM until power off or replacement. Source imagery and places for the
+bundled Helsinki map © OpenStreetMap contributors, ODbL 1.0.
+See https://www.openstreetmap.org/copyright and the App's assets/maps/NOTICE.txt.
+
+Keyboard-only owner operation 14 carries a little-endian uint16 offset,
+a final flag and 1 to 160 bytes. A successful reply echoes the next offset.
+Disconnection, changing BLE session or 15 seconds idle invalidates partial
+data. The previous sheet remains visible until the new one passes size,
+bounds, name and truncated SHA-256 checks. The digest is for integrity,
+not source authentication. Headers encode scale 1 or 2 (z12 or z14),
+two uint16 top-left tile indices and one POI count. The bitmap is LSB
+first, followed by 24-byte POIs (pixel x/y and a zero-terminated 22-byte
+name buffer) and the first 16 digest bytes. Maximum size 8982 bytes.
 
 ## Tag reading
 

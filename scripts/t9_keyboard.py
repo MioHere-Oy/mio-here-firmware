@@ -29,7 +29,7 @@ def replace_once(anchor, replacement):
 transport = root / ".build/miohere-pairing/miohere_t9_keyboard/SerialBLEInterface.cpp"
 body = transport.read_text(encoding="utf-8")
 replace_once("if (dest[4]==10 || dest[4]==11) return len;",
-             "if (dest[4]==10 || dest[4]==11 || dest[4]==12 || dest[4]==13) return len;")
+             "if (dest[4]==10 || dest[4]==11 || dest[4]==12 || dest[4]==13 || dest[4]==14) return len;")
 anchor = 'static SerialBLEInterface* instance = nullptr;'
 replace_once(anchor, anchor + """
 #include "LinkStatus.h"
@@ -48,6 +48,13 @@ transport.write_text(body, encoding="utf-8")
 body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
 anchor = 'void MyMesh::handleCmdFrame(size_t len) {'
 replace_once(anchor, anchor + '''
+  if(len>=5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0e",5)){
+    uint8_t reply[8]={0xf0,'M','H',1,14,1};
+    int result=handheld::mapChunk(cmd_frame+5,len-5);
+    if(result>=0){reply[5]=0;reply[6]=result;reply[7]=result>>8;}
+    _serial->writeFrame(reply,sizeof(reply));
+    return;
+  }
   if(len==5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0d",5)){
     uint8_t reply[139]={0xf0,'M','H',1,13,1};
     const size_t n=handheld::takeReport(reply+6,sizeof(reply)-6);

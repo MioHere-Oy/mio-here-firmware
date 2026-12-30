@@ -1,6 +1,7 @@
 #pragma once
 #include "Avatars.h"
 #include "Input.h"
+#include "MapSheet.h"
 #include "MessageLayout.h"
 #include "Text.h"
 #include <Arduino.h>
@@ -93,7 +94,9 @@ public:
     if (screen)
       oled.setPowerSave(enabled ? 1 : 0);
   }
-  void density(const char rows[6][rowBytes], const uint8_t (&grid)[4][20]) {
+  void density(const char rows[6][rowBytes], const uint8_t (&grid)[4][20],
+               const MapSheet *sheet = nullptr, int left = 0, int top = 0,
+               unsigned selected = 0) {
     if (!screen)
       return;
     oled.clearBuffer();
@@ -114,9 +117,25 @@ public:
             if (weight > 0)
               level += weight * grid[j][i];
           }
+        if (sheet && sheet->pixel(x + left, y + top))
+          oled.drawPixel(x, y + 11);
         if (level > threshold[y % 4][x % 4] * 16)
           oled.drawPixel(x, y + 11);
       }
+    if (sheet) {
+      for (unsigned i = 0; i < sheet->count(); ++i) {
+        auto p = sheet->place(i);
+        int x = int(p[0]) - left, y = int(p[1]) - top;
+        if (x < 0 || x >= 120 || y < 0 || y >= 40)
+          continue;
+        oled.setDrawColor(0);
+        oled.drawDisc(x + 1, y + 11, 2);
+        oled.setDrawColor(1);
+        oled.drawCircle(x + 1, y + 11, 2);
+        if (selected == i + 1)
+          oled.drawCircle(x + 1, y + 11, 4);
+      }
+    }
     for (int y = 0; y < 40; ++y)
       for (int x = 0; x < 4; ++x)
         if (40 - y > threshold[y % 4][x] * 5 / 2)
