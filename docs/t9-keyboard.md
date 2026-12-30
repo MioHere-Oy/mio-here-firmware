@@ -97,7 +97,7 @@ package and any configured issuer endorsement. The radio verifies the root's
 Ed25519 grant at import and on boot, and checks the publisher signature,
 identity window, grant window, issue time and sequence on reception.
 An owner-provided label is not proof of an issuer endorsement. The device
-does not display a MioHere verification badge. Existing bare keys and grants
+shows MioHere verification only for a current exact match in its trusted offline directory. Existing bare keys and grants
 from another root cannot be silently replaced. Each of eight slots stores a
 signer. The replay high-water mark is currently session-local.
 
@@ -108,6 +108,40 @@ and 1 to 32 UTF-8 bytes. The identity window and label come from the phone.
 The signature binds the root, signer and grant endpoints under the existing
 MioHere.publisher.v1 NUL-terminated domain. A six-byte reply echoes the
 maintenance header and operation. Only status zero confirms persistence.
+
+## Optional offline institution directory
+
+No issuer is trusted by default. The directory menu is hidden without entries.
+A release maintainer can add these two settings under the keyboard environment
+in an untracked platformio.local.ini file. Use an independently approved
+issuer public key, never a key learned from a downloaded package.
+
+- custom_t9_issuer_public_hex: 64 lowercase hex characters.
+- custom_t9_directory: a local folder containing only approved public
+  *.miohere-subscription documents. The build Python needs cryptography.
+
+The compiler validates the institution signature, pinned issuer endorsement
+and its binding to the canonical identity, and the signing grants. Only
+reviewed identity metadata, public keys, grant and validity bounds are
+compiled into the immutable catalog. Invalid packages abort the build.
+This embedded profile supports up to 16 unique signers, a single matching
+endorsement per package, 32 UTF-8 name bytes and a 16 KiB total budget.
+The catalog is a snapshot. Replacement or removal of an issuer endorsement
+requires a firmware refresh. The App directory remains independent.
+
+In Signed feeds select Offline directory. Up/down selects a signer,
+left/right pages the introduction. OK reviews the full name and signer
+fingerprint. Confirm again to subscribe. The radio rechecks dates and
+the grant signature before saving. In a feed press OK to inspect its key.
+Only an exact, currently valid catalog match is labeled MioHere verified.
+That label refers to the institution. Signature verified on a bulletin
+refers only to the publisher signature. No arbitrary phone-provided label
+or bare publisher key is promoted to an issuer endorsement.
+
+For synthetic verification run tests/handheld/directory.py with the App's
+scripts/subscription_material.py path and an ignored test output folder.
+Build tests/handheld/directory.cpp with firmware/handheld and that folder
+on the include path. Never ship a test directory in a release.
 
 ## Local alerts and ignored nodes
 
@@ -139,7 +173,7 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-GPS does not set the clock. The offline basemap, independent issuer endorsement verification,
+GPS does not set the clock. The offline basemap, verification of issuer endorsements outside the built-in directory,
 and independent recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,

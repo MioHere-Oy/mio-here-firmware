@@ -12,6 +12,7 @@
 #include "Preferences.h"
 #include "RadioStatus.h"
 #include "ReportSelection.h"
+#include "T9Catalog.h"
 #include "TagHistory.h"
 #include "Threads.h"
 #include "Ui.h"
@@ -20,7 +21,17 @@
 
 extern DataStore store;
 namespace handheld {
+static uint8_t savePublisher(const uint8_t *, size_t, bool);
 namespace {
+bool endorsed(const Feeds::Source &source) {
+  if (!catalogCount || !miohere_issuance_ready())
+    return false;
+  const auto now = rtc_clock.getCurrentTime();
+  for (unsigned i = 0; i < catalogCount; i++)
+    if (catalog[i].endorses(source.grant, source.key, now))
+      return true;
+  return false;
+}
 Panel panel;
 MyMesh *mesh;
 
@@ -66,6 +77,8 @@ enum class Page {
   AreaWait,
   Withdraw,
   Feeds,
+  Directory,
+  Subscribe,
   FeedDetail,
   FeedKey,
   ImportKey,
@@ -355,6 +368,14 @@ void key(Key k, uint32_t now) {
       go(Page::Tags);
       return;
     }
+    if (page == Page::Subscribe) {
+      page = Page::Directory;
+      return;
+    }
+    if (page == Page::Directory) {
+      go(Page::Feeds);
+      return;
+    }
     if (page == Page::ImportKey) {
       editor.clear();
       go(Page::Feeds);
@@ -482,7 +503,12 @@ void key(Key k, uint32_t now) {
         flag ^= 1;
     }
   } else if (page == Page::Feeds) {
-    move(choice, feeds.count + 1, k);
+    move(choice, feeds.count + 1 + (catalogCount ? 1 : 0), k);
+    if (choice > feeds.count) {
+      if (k == Key::Ok)
+        go(Page::Directory);
+      return;
+    }
     if (k == Key::Ok && !choice) {
       editor.clear();
       go(Page::ImportKey);
@@ -492,6 +518,44 @@ void key(Key k, uint32_t now) {
       bulletin = BulletinCursor{};
       page = k == Key::Del ? Page::Unfollow : Page::FeedDetail;
     }
+  } else if (page == Page::Directory && catalogCount) {
+    auto &entry = catalog[choice];
+    if (k == Key::Up || k == Key::Down) {
+      move(choice, catalogCount, k);
+      pageOffset = 0;
+    } else if (k == Key::Left && pageOffset)
+      --pageOffset;
+    else if (k == Key::Right &&
+             (pageOffset + 1) * 63 < glyphs(entry.description))
+      ++pageOffset;
+    else if (k == Key::Ok) {
+      if (!miohere_issuance_ready()) {
+        show("Check auth / time");
+        return;
+      }
+      if (!entry.current(rtc_clock.getCurrentTime())) {
+        show("Outside valid dates");
+        return;
+      }
+      page = Page::Subscribe;
+    }
+  } else if (page == Page::Subscribe && catalogCount && k == Key::Ok) {
+    auto &entry = catalog[choice];
+    if (!miohere_issuance_ready() ||
+        !entry.current(rtc_clock.getCurrentTime())) {
+      show("Check auth / time");
+      return;
+    }
+    uint8_t code = savePublisher(entry.data, entry.size, true);
+    if (code) {
+      show(code == 4                         ? "Check key / capacity"
+           : code == 5                       ? "Key conflict"
+           : code == 3 && companionConnected ? "Disconnect to add"
+                                             : "Not saved");
+      return;
+    }
+    go(Page::Feeds);
+    show("Subscribed");
   } else if (page == Page::ImportKey) {
     if (k != Key::Ok) {
       editor.edit(k, now, 64);
@@ -1000,7 +1064,7 @@ void render() {
       v.line(2, "%s", tr("No ignored nodes"));
   } else if (page == Page::Feeds) {
     char labels[8][rowBytes]{};
-    const char *items[9] = {tr("Add signing key")};
+    const char *items[10] = {tr("Add signing key")};
     for (unsigned i = 0; i < feeds.count; ++i) {
       auto &feed = feeds.sources[i];
       unsigned unread = feed.news.unread();
@@ -1016,9 +1080,38 @@ void render() {
         memcpy(labels[i], label, rowBytes);
       items[i + 1] = labels[i];
     }
-    v.menu(tr("Signed feeds"), items, feeds.count + 1, choice);
-    if (choice)
+    if (catalogCount)
+      items[feeds.count + 1] = tr("Offline directory");
+    v.menu(tr("Signed feeds"), items, feeds.count + 1 + (catalogCount ? 1 : 0),
+           choice);
+    if (choice && choice <= feeds.count)
       v.line(5, tr("OK Read  DEL Remove"));
+  } else if ((page == Page::Directory || page == Page::Subscribe) &&
+             catalogCount) {
+    const auto &entry = catalog[choice];
+    char name[33]{};
+    entry.name(name);
+    if (page == Page::Subscribe) {
+      v.line(0, "%s", tr("Subscribe?"));
+      slice(v.rows[1], name, 0, 21);
+      slice(v.rows[2], name, 21, 21);
+      v.line(3, "%02X%02X..%02X%02X", entry.data[32], entry.data[33],
+             entry.data[62], entry.data[63]);
+      v.line(4, "%s",
+             tr(miohere_issuance_ready() &&
+                        entry.current(rtc_clock.getCurrentTime())
+                    ? "MioHere verified"
+                    : "Check auth / time"));
+      v.line(5, "%s", tr("OK Save  Back Cancel"));
+    } else {
+      v.line(0, "%u/%u %s", choice + 1, catalogCount, name);
+      for (unsigned i = 0; i < 3; ++i)
+        slice(v.rows[1 + i], entry.description, pageOffset * 63 + i * 21, 21);
+      unsigned pages = (glyphs(entry.description) + 62) / 63;
+      if (pages > 1)
+        v.line(4, "< %u/%u >", pageOffset + 1, pages);
+      v.line(5, "%s", tr("OK Review  Back Exit"));
+    }
   } else if (page == Page::ImportKey) {
     v.compose(editor, tr("Ed25519 key (hex)"), 64);
   } else if (page == Page::Unfollow) {
@@ -1034,8 +1127,7 @@ void render() {
     v.line(5, tr("OK Remove  Back No"));
   } else if (page == Page::FeedKey) {
     auto &feed = feeds.sources[index];
-    v.line(0, tr(feed.grant.delegated ? "Delegated signer"
-                                      : "Imported public key"));
+    v.line(0, "%s", tr(endorsed(feed) ? "MioHere verified" : "Not verified"));
     for (unsigned i = 0; i < 32; ++i)
       snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
     v.line(5, tr("< News"));
@@ -1355,13 +1447,16 @@ static bool verifyGrant(const uint8_t *root, const uint8_t *message,
   return signer.verify(signature, message, length);
 }
 uint8_t importGrant(const uint8_t *p, size_t size) {
-  if (!mesh || !storeReady || !companionConnected || !miohere_issuance_ready())
+  if (!companionConnected)
+    return 1;
+  return savePublisher(p, size, false);
+}
+static uint8_t savePublisher(const uint8_t *p, size_t size, bool local) {
+  if (!mesh || !storeReady || !miohere_issuance_ready())
     return 1;
   Grant grant;
   if (!grant.parse(p, size, rtc_clock.getCurrentTime(), verifyGrant))
     return 2;
-  if (findChannel(feedName, false) < 0)
-    return 3;
   unsigned i = 0;
   while (i < feeds.count && memcmp(feeds.sources[i].key, p + 32, 32))
     ++i;
@@ -1372,6 +1467,8 @@ uint8_t importGrant(const uint8_t *p, size_t size) {
   if (!added &&
       (!source.grant.delegated || memcmp(source.grant.root, grant.root, 32)))
     return 5;
+  if (findChannel(feedName, local) < 0)
+    return 3;
   auto previous = source;
   if (added) {
     ++feeds.count;

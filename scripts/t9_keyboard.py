@@ -1,5 +1,6 @@
 """Compile a private copy of the profiled mesh for the keyboard target only."""
 from pathlib import Path
+import runpy
 
 Import("env")
 if env.subst("$PIOENV") != "miohere_t9_keyboard":
@@ -8,6 +9,12 @@ root = Path(env.subst("$PROJECT_DIR"))
 src = Path(env.subst("$PROJECT_SRC_DIR")).parent / "examples/companion_radio"
 out = src.parent.parent / "variants/t9_keyboard"
 out.mkdir(parents=True, exist_ok=True)
+compile_directory = runpy.run_path(str(root / "scripts/t9_directory.py"))["header"]
+directory = compile_directory(env.GetProjectOption("custom_t9_issuer_public_hex", ""),
+                              env.GetProjectOption("custom_t9_directory", ""))
+header = out / "T9Catalog.h"
+if not header.exists() or header.read_text(encoding="utf-8") != directory:
+    header.write_text(directory, encoding="utf-8")
 
 
 
