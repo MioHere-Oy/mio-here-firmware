@@ -145,6 +145,25 @@ remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,
 keyboard, display, RF, reboot persistence and power tests on physical hardware.
 
+## Radio details
+
+Use Left/Right or Up/Down to cycle through the summary, authorization and
+Bluetooth screens. OK advances and Back returns home. The summary shows
+firmware, short node ID, estimated battery percentage and millivolts.
+Only the state and time-known flag from the existing authorization status
+are interpreted for display. Material faults require recovery or support.
+A validity failure may be before or after the allowed window, so check
+phone time first. The screen cannot renew a grant or restore keys itself.
+
+Bluetooth advertising with a stored owner means reconnect. Pairing open
+requires a usable bond store, no owner, an active pairing window, active
+advertising and no link in progress. The display reads the same policy
+as the BLE transport. It does not initiate unpairing or change permissions.
+Use the paired phone to reconnect. Physical RST clears pairing on devices
+with the supported reset path. Verify this on the keyboard board before use.
+Build tests/handheld/status.cpp with C++17 and include paths
+firmware/handheld and firmware/issuance/include for status mapping tests.
+
 ## One-shot coarse area
 
 With a valid issued radio and synchronized clock, disconnect the phone,

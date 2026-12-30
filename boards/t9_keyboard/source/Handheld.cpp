@@ -10,6 +10,7 @@
 #include "MyMesh.h"
 #include "Panel.h"
 #include "Preferences.h"
+#include "RadioStatus.h"
 #include "TagHistory.h"
 #include "Threads.h"
 #include "Ui.h"
@@ -855,6 +856,11 @@ void key(Key k, uint32_t now) {
     if (k == Key::Ok) {
       go(Page::Direct);
     }
+  } else if (page == Page::Device) {
+    if (k == Key::Left || k == Key::Up)
+      choice = (choice + 2) % 3;
+    if (k == Key::Right || k == Key::Down || k == Key::Ok)
+      choice = (choice + 1) % 3;
   } else if (page == Page::Settings) {
     move(choice, 5, k);
     if (k == Key::Left || k == Key::Right)
@@ -1138,7 +1144,17 @@ void render() {
                          : tr("Private message"))
                   : active,
               page == Page::Add ? 16 : 120);
+  } else if (page == Page::Device && choice == 2) {
+    RadioStatus::display(v, "Bluetooth", RadioStatus::bluetooth(readLink()));
   } else if (page == Page::Device) {
+    uint8_t raw[RadioStatus::statusBytes]{};
+    const auto size = miohere_issuance_status(raw, sizeof(raw));
+    const auto guide = RadioStatus::access(RadioStatus::decode(raw, size));
+    if (choice == 1) {
+      RadioStatus::display(v, "Authorization", guide);
+      panel.paint(v.rows, v.focus, 0);
+      return;
+    }
     uint8_t id[8];
     digest(mesh->self_id.pub_key, id);
     v.line(0, "MioHere T9");
@@ -1150,11 +1166,8 @@ void render() {
              tr("est."), mv);
     else
       v.line(3, tr("Battery unknown"));
-    v.line(4, "%s",
-           miohere_issuance_ready()               ? tr("Authorized")
-           : miohere_issuance_requires_recovery() ? tr("Restore with App")
-                                                  : tr("Sync phone time"));
-    v.line(5, tr("Back Home"));
+    v.line(4, "%s", tr(guide.title));
+    v.line(5, "%s", tr("< > Pages  Back Home"));
   } else if (page == Page::Chats) {
     if (!chats.refresh(inbox)) {
       chats.reset();
@@ -1289,7 +1302,7 @@ void render() {
     avatar = recipient.avatar;
   if (page == Page::Nodes && peers.count)
     avatar = peers[choice].avatar;
-  if (page == Page::Device)
+  if (page == Page::Device && choice == 0)
     avatar = localRecord.avatarId();
   panel.paint(v.rows, v.focus, avatar);
 }

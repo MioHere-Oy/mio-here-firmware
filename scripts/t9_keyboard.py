@@ -23,6 +23,15 @@ transport = root / ".build/miohere-pairing/miohere_t9_keyboard/SerialBLEInterfac
 body = transport.read_text(encoding="utf-8")
 replace_once("if (dest[4]==10 || dest[4]==11) return len;",
              "if (dest[4]==10 || dest[4]==11 || dest[4]==12) return len;")
+anchor = 'static SerialBLEInterface* instance = nullptr;'
+replace_once(anchor, anchor + """
+#include "LinkStatus.h"
+handheld::Link handheld::readLink() {
+  return {miohere_bond_store_ok, miohere_pairing.owner(), miohere_pairing.window(millis()),
+          Bluefruit.Advertising.isRunning(), Bluefruit.connected() > 0,
+          instance && instance->isConnected()};
+}
+""")
 transport.write_text(body, encoding="utf-8")
 
 body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
