@@ -19,7 +19,7 @@ struct MessageLayout {
       unsigned bytes = caret ? 0
                        : id  ? strlen(emojiToken(id))
                              : advance(text + pos);
-      if (x + width > 126) {
+      if (x + width > 120) {
         x = 0;
         ++line;
       }
@@ -47,4 +47,35 @@ struct MessageLayout {
       : MessageLayout(text, cursor, ~0u,
                       [](unsigned, unsigned, unsigned, const char *) {}) {}
 };
+// One wrapping policy for navigation and rendering. Input is never modified.
+inline unsigned conversationPages(const char *text, unsigned requested = ~0u,
+                                  char (*rows)[rowBytes] = nullptr) {
+  MessageLayout layout(text);
+  if (layout.mixed)
+    return layout.pages;
+  unsigned line = 0;
+  while (*text) {
+    const char *end = text, *space = nullptr;
+    unsigned width = 0, breakWidth = 0;
+    while (*end && *end != '\n' && width < 20) {
+      if (*end == ' ' && width) {
+        space = end;
+        breakWidth = width;
+      }
+      end += advance(end);
+      ++width;
+    }
+    if (*end && *end != '\n' && *end != ' ' && space) {
+      end = space;
+      width = breakWidth;
+    }
+    if (rows && line / 3 == requested)
+      slice(rows[line % 3], text, 0, width);
+    ++line;
+    text = end;
+    if (*text == '\n' || *text == ' ')
+      ++text;
+  }
+  return line ? (line + 2) / 3 : 1;
+}
 } // namespace handheld

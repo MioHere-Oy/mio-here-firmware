@@ -3,7 +3,7 @@
 #include "Input.h"
 #include "KeyCheck.h"
 #include "MapSheet.h"
-#include "MessageLayout.h"
+#include "OledRenderer.h"
 #include "PanelGate.h"
 #include "Text.h"
 #include <Arduino.h>
@@ -187,116 +187,34 @@ public:
                unsigned selected = 0) {
     if (!screen)
       return;
-    oled.clearBuffer();
-    oled.drawUTF8(1, 9, rows[0]);
-    oled.drawUTF8(1, 61, rows[5]);
-    // Ordered dithering on a monochrome panel, with overlapping radial kernels.
-    constexpr uint8_t threshold[4][4] = {
-        {0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-    for (int y = 0; y < 40; ++y)
-      for (int x = 0; x < 120; ++x) {
-        unsigned level = 0;
-        for (int j = max(0, y / 10 - 1); j <= min(3, y / 10 + 1); ++j)
-          for (int i = max(0, x / 6 - 2); i <= min(19, x / 6 + 2); ++i) {
-            if (!grid[j][i])
-              continue;
-            int dx = x - i * 6 - 3, dy = y - j * 10 - 5;
-            int weight = 100 - dx * dx - dy * dy;
-            if (weight > 0)
-              level += weight * grid[j][i];
-          }
-        if (sheet && sheet->pixel(x + left, y + top))
-          oled.drawPixel(x, y + 11);
-        if (level > threshold[y % 4][x % 4] * 16)
-          oled.drawPixel(x, y + 11);
-      }
-    if (sheet) {
-      for (unsigned i = 0; i < sheet->count(); ++i) {
-        auto p = sheet->place(i);
-        int x = int(p[0]) - left, y = int(p[1]) - top;
-        if (x < 0 || x >= 120 || y < 0 || y >= 40)
-          continue;
-        oled.setDrawColor(0);
-        oled.drawDisc(x + 1, y + 11, 2);
-        oled.setDrawColor(1);
-        oled.drawCircle(x + 1, y + 11, 2);
-        if (selected == i + 1)
-          oled.drawCircle(x + 1, y + 11, 4);
-      }
-    }
-    for (int y = 0; y < 40; ++y)
-      for (int x = 0; x < 4; ++x)
-        if (40 - y > threshold[y % 4][x] * 5 / 2)
-          oled.drawPixel(124 + x, y + 11);
+    OledRenderer(oled.getU8g2())
+        .density(rows, grid, sheet, left, top, selected);
+    present();
+  }
+  void conversation(const char rows[6][rowBytes], const char *text,
+                    unsigned page, bool outgoing) {
+    if (!screen)
+      return;
+    OledRenderer(oled.getU8g2()).conversation(rows, text, page, outgoing);
     present();
   }
   void mixedText(const char rows[6][rowBytes], const char *text,
                  unsigned cursor, unsigned page, bool editing) {
     if (!screen)
       return;
-    oled.clearBuffer();
-    oled.drawUTF8(1, 9, rows[0]);
-    if (!editing)
-      oled.drawUTF8(1, 19, rows[1]);
-    MessageLayout layout(
-        text, cursor, page,
-        [&](unsigned x, unsigned line, unsigned id, const char *latin) {
-          int y = (editing ? 11 : 20) + int(line) * 16;
-          if (id)
-            oled.drawXBMP(1 + x, y, 16, 16, avatarPicture(id));
-          else
-            oled.drawUTF8(1 + x, y + 11, latin);
-        });
-    if (editing)
-      oled.drawUTF8(1, 51, rows[4]);
-    oled.drawUTF8(1, 62, rows[5]);
+    OledRenderer(oled.getU8g2()).mixedText(rows, text, cursor, page, editing);
     present();
   }
   void picker(unsigned id, bool fi, const char *status) {
     if (!screen)
       return;
-    oled.clearBuffer();
-    char title[rowBytes];
-    AvatarName label;
-    avatarName(id, fi, label);
-    const unsigned lines = (glyphs(label) + 20) / 21;
-    snprintf(title, sizeof(title), "%s %u/%u", fi ? "Kuvake" : "Avatar", id,
-             avatarCount - 1);
-    oled.drawUTF8(1, 9, *status ? status : title);
-    for (int i = -2; i <= 2; ++i) {
-      unsigned n = (int(id) + int(avatarCount) + i) % int(avatarCount);
-      int x = 56 + 24 * i;
-      oled.drawXBMP(x, 14, 16, 16, avatarPicture(n));
-    }
-    oled.drawFrame(53, 11, 22, 22);
-    for (unsigned line = 0; line < lines; ++line) {
-      slice(title, label, line * 21, 21);
-      int x = (128 - 6 * int(glyphs(title))) / 2;
-      oled.drawUTF8(x, 41 + 10 * line, title);
-    }
-    if (lines < 3)
-      oled.drawUTF8(1, 61,
-                    fi ? "*# Ryhmä  OK Valitse" : "*# Group   OK Select");
+    OledRenderer(oled.getU8g2()).picker(id, fi, status);
     present();
   }
   void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0) {
     if (!screen)
       return;
-    oled.clearBuffer();
-    for (int i = 0; i < 6; ++i) {
-      if (i == focus) {
-        oled.drawBox(0, i * 10 + 1, 128, 10);
-        oled.setDrawColor(0);
-      }
-      oled.drawUTF8(1, i * 10 + 9, rows[i]);
-      oled.setDrawColor(1);
-    }
-    if (avatar) {
-      oled.setDrawColor(0);
-      oled.drawBox(110, 1, 18, 18);
-      oled.setDrawColor(1);
-      oled.drawXBMP(111, 2, 16, 16, avatarPicture(avatar));
-    }
+    OledRenderer(oled.getU8g2()).paint(rows, focus, avatar);
     present();
   }
 };

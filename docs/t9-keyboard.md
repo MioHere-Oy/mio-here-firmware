@@ -279,6 +279,23 @@ operations and exercises failed rename and full storage. It does not emulate
 the physical page cache, partial hardware writes or actual BLE bond records.
 Verify power loss, reboot and bond survival on the board before release.
 
+## OLED rendering checks
+
+The portable OledRenderer draws to a caller-provided U8g2 framebuffer.
+The board adapter handles discovery, power, input and I2C presentation.
+Incoming messages use a left outline and outgoing messages a right inverted
+box. Plain text wraps at word boundaries when possible. Long unbroken
+strings wrap at 20 glyphs. A successful final-page paint clears unread
+state. For mixed text the same 120-pixel content width is used for
+pagination and drawing.
+
+After a keyboard build, run python tests/handheld/render.py with clang,
+clang++ and Pillow available. It links the actual U8g2 raster routines
+and 6x10 font from PlatformIO, checks static translation widths and bubble
+alignment and writes eight example frames to .build/panel-render/gallery.png.
+These are host-rendered sample states. They cannot validate the physical
+screen, controller, I2C cable, panel orientation or keypad wiring.
+
 ## Panel fault handling
 
 Keyboard builds alone compile a private copy of the pinned nRF52 Wire

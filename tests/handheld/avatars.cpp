@@ -5,6 +5,16 @@
 #include <string.h>
 using namespace handheld;
 int main(int argc, char **argv) {
+  char rows[3][rowBytes]{};
+  assert(conversationPages(
+             "abcdefghijklmnopqrstabcdefghijklmnopqrstabcdefghijklmnopqrstxyz",
+             1, rows) == 2);
+  assert(!strcmp(rows[0], "xyz"));
+  assert(conversationPages("äää\nA\nB\nC", 0, rows) == 2);
+  assert(!strcmp(rows[0], "äää") && !strcmp(rows[1], "A") &&
+         !strcmp(rows[2], "B"));
+  assert(conversationPages("abcdefghijklmnopqrst äöå", 0, rows) == 1);
+  assert(!strcmp(rows[1], "äöå"));
   Editor edit;
   assert(edit.insertEmoji(1849));
   assert(emojiAt(edit.text()) == 1849);

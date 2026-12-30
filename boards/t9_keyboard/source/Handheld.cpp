@@ -965,8 +965,7 @@ void key(Key k, uint32_t now) {
       go(Page::Sender);
       return;
     }
-    MessageLayout layout(m.body);
-    unsigned pages = layout.mixed ? layout.pages : (glyphs(m.body) + 59) / 60;
+    unsigned pages = conversationPages(m.body);
     if (k == Key::Right && pageOffset + 1 < pages)
       ++pageOffset;
     if (k == Key::Left && pageOffset)
@@ -1533,13 +1532,27 @@ void render() {
           v.line(0, "*%s %u/%u UTC", tr("Node"), history.cursor + 1,
                  history.length);
       }
-      for (unsigned i = 0; i < 3; ++i)
-        slice(v.rows[i + 2], m.body, pageOffset * 60 + i * 20, 20);
-      const char *state[] = {tr("Received"), tr("Queued"), tr("Awaiting ACK"),
+
+      const char *state[] = {tr("Received"), tr("Queued"), tr("Waiting"),
                              tr("Delivered"), tr("No confirmation")};
-      readAfterPaint = &m.unread;
+      unsigned pages = conversationPages(m.body, pageOffset, v.rows + 2);
+      if (pageOffset + 1 >= pages)
+        readAfterPaint = &m.unread;
       unsigned minute = m.timestamp / 60;
       v.line(5, "%02u:%02u %s", minute / 60 % 24, minute % 60, state[m.state]);
+      if (pages > 1) {
+        unsigned at = glyphs(v.rows[0]);
+        if (at <= 15)
+          snprintf(v.rows[0] + strlen(v.rows[0]), rowBytes - strlen(v.rows[0]),
+                   " %u/%u", pageOffset + 1, pages);
+        else
+          v.line(0, "%s %u/%u UTC", tr("Page"), pageOffset + 1, pages);
+      }
+      if (status[0])
+        v.line(5, "%s", status);
+      panel.conversation(v.rows, m.body, pageOffset,
+                         m.state != Message::Received);
+      return;
     }
   } else if (page == Page::ReportConsent || page == Page::ReportWait) {
     bool waiting = page == Page::ReportWait;
@@ -1597,14 +1610,11 @@ void render() {
     v.line(5, "%s", tr("Up Emoji  OK Send"));
   if (status[0])
     v.line(5, "%s", status);
-  if (writing || page == Page::TagReader || page == Page::Thread ||
-      (page == Page::Inbox && inbox.size)) {
-    const char *text = writing ? editor.text() : inbox.newest(index).body;
-    unsigned cursor = writing ? editor.cursor() : ~0u;
-    MessageLayout layout(text, cursor);
+  if (writing) {
+    MessageLayout layout(editor.text(), editor.cursor());
     if (layout.mixed) {
-      panel.mixedText(v.rows, text, cursor,
-                      writing ? layout.caretPage : pageOffset, writing);
+      panel.mixedText(v.rows, editor.text(), editor.cursor(), layout.caretPage,
+                      true);
       return;
     }
   }
