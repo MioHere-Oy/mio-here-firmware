@@ -10,6 +10,7 @@ import struct
 import zipfile
 
 BOARDS = {
+    "miohere_t9_keyboard": ("miohere_t9_keyboard", "MioHere T9 Keyboard"),
     "miohere_t9_companion_ble": ("miohere_t9", "MioHere T9"),
     "lilygo_t_echo_companion_ble": ("lilygo_t_echo", "LilyGo T-Echo"),
     "miohere-card": ("miohere_card", "MioHere Card"),

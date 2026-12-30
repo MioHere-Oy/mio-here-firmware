@@ -1,0 +1,121 @@
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+namespace handheld {
+enum class Key : uint8_t {
+  None,
+  Up,
+  Down,
+  Left,
+  Right,
+  Ok,
+  Back,
+  Del,
+  D0,
+  D1,
+  D2,
+  D3,
+  D4,
+  D5,
+  D6,
+  D7,
+  D8,
+  D9,
+  Star,
+  Hash
+};
+
+// TCA8418 FIFO numbers are one-based, with a fixed stride of ten.
+// Physical row 3 is unpopulated on the T9 keypad.
+inline Key matrixKey(uint8_t event) {
+  if (!(event & 0x80))
+    return Key::None;
+  const unsigned index = (event & 0x7f) - 1u;
+  if (index % 10 > 2)
+    return Key::None;
+  if (index / 10 < 3)
+    return Key(unsigned(Key::D1) + index / 10 * 3 + index % 10);
+  if (index / 10 != 4)
+    return Key::None;
+  constexpr Key last[] = {Key::Star, Key::D0, Key::Hash};
+  return last[index % 10];
+}
+
+struct Debounce {
+  bool stable = false, sample = false;
+  uint32_t changed = 0;
+  bool pressed(bool down, uint32_t now) {
+    if (down != sample) {
+      sample = down;
+      changed = now;
+    }
+    if (stable == sample || uint32_t(now - changed) < 25)
+      return false;
+    stable = down;
+    return stable;
+  }
+};
+
+class Editor {
+  char value_[121]{};
+  unsigned length_ = 0, cursor_ = 0, cycle_ = 0;
+  uint32_t last_ = 0;
+  Key pending_ = Key::None;
+  unsigned mode_ = 0;
+
+public:
+  const char *text() const { return value_; }
+  unsigned length() const { return length_; }
+  unsigned cursor() const { return cursor_; }
+  const char *mode() const {
+    return mode_ == 0 ? "abc" : mode_ == 1 ? "ABC" : "123";
+  }
+  void clear() { *this = Editor{}; }
+  bool edit(Key key, uint32_t now, unsigned limit = 120) {
+    static const char *const letters[] = {" 0",   ".,?!1", "abc2",  "def3",
+                                          "ghi4", "jkl5",  "mno6",  "pqrs7",
+                                          "tuv8", "wxyz9", "-_@:/+"};
+    if (key == Key::Hash) {
+      pending_ = Key::None;
+      mode_ = (mode_ + 1) % 3;
+      return true;
+    }
+    if (key == Key::Left || key == Key::Right || key == Key::Del) {
+      pending_ = Key::None;
+      if (key == Key::Left && cursor_)
+        --cursor_;
+      if (key == Key::Right && cursor_ < length_)
+        ++cursor_;
+      if (key == Key::Del && cursor_) {
+        memmove(value_ + cursor_ - 1, value_ + cursor_, length_ - cursor_ + 1);
+        --length_;
+        --cursor_;
+      }
+      return true;
+    }
+    if (key < Key::D0 || key > Key::Star)
+      return false;
+    unsigned digit = unsigned(key) - unsigned(Key::D0);
+    const char *options = letters[digit];
+    const bool numeric = mode_ == 2 && digit < 10;
+    if (!numeric && key == pending_ && uint32_t(now - last_) < 750) {
+      cycle_ = (cycle_ + 1) % strlen(options);
+    } else {
+      if (length_ >= limit || length_ >= sizeof(value_) - 1)
+        return false;
+      memmove(value_ + cursor_ + 1, value_ + cursor_, length_ - cursor_ + 1);
+      ++length_;
+      ++cursor_;
+      cycle_ = 0;
+    }
+    char ch = numeric ? char('0' + digit) : options[cycle_];
+    if (mode_ == 1 && ch >= 'a' && ch <= 'z')
+      ch -= 'a' - 'A';
+    value_[cursor_ - 1] = ch;
+    last_ = now;
+    pending_ = key;
+    return true;
+  }
+};
+} // namespace handheld

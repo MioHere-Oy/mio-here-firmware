@@ -1,0 +1,62 @@
+# T9 keyboard development target
+
+Build with `pio run -e miohere_t9_keyboard` after the normal pinned source preparation.
+The Card target and the existing BLE-only T9 have separate build filters. Only the
+keyboard target compiles the handheld adapter, U8g2 and the instrumented copy of
+MyMesh. The copy is generated under variants/t9_keyboard. Its receive hooks run
+after the existing Tag decoder and separate local delivery from the phone lease.
+No phone backlog is added. The BLE product label remains MioHere T9. The hardware
+query and OTA catalog key are MioHere T9 Keyboard and miohere_t9_keyboard.
+The OTA candidate is local only. Existing public catalogs do not offer this build.
+
+## Controls
+
+Up/down select, OK opens or submits, Back returns, DEL deletes a character.
+On the Tag list, star toggles inclusion in discovery, DEL requests confirmation
+before removing the shared radio slot. A maximum of four names can be selected.
+Discovery starts off after boot. The handset shares only selected names still
+present on the radio, in encrypted introductions and interest frames.
+The phone has its own discovery control and local ignore list.
+
+Multi-tap 1 cycles punctuation, 2-9 letters, 0 space, star additional symbols.
+Hash cycles lower case, capitals and digits. Left/right move the insertion point.
+Wait 750 ms between letters on the same key. An editor holds 120 ASCII bytes.
+The message view uses up/down for history and left/right for more text.
+The local ring retains 24 messages in RAM. No phone replay is implied.
+The 32-entry heard list uses OK for private composition, right for public key,
+DEL for local ignore/unignore. Private delivery means a matching radio ACK.
+Routing changes are staged with left/right, saved by OK and checked by readback.
+Signed feeds accept eight manually entered Ed25519 signing keys in hex. A raw
+signer is not an institution endorsement. Removing one requires confirmation.
+Local feed keys, ignored IDs and sharing choices use a separate internal FS file.
+
+## Bring-up and limits
+
+The V1.0 schematic shows I2C on P0.13/14, keypad reset P0.19, interrupt
+P0.20, matrix rows 0/1/2/4 and columns 0/1/2. Direct active-low controls are
+P0.28/04/30/31/26/09/21 (up/down/left/right/OK/USER/DEL).
+The USER to Back mapping requires P0.09 to be usable as GPIO. No new UICR
+write is requested. S2 drives a power-control circuit. Confirm side switch
+wiring and NFC pin configuration before assigning shortcuts. The display
+connector does not identify the controller. The default is a 128x64 SSD1306,
+with T9_OLED_SH1106 for an SH1106. Check 0x3c/0x3d and orientation on hardware.
+See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
+
+Initial clock synchronization and a valid issuance remain required after cold boot.
+After synchronization the phone may disconnect. No guessed date is used.
+Standalone GPS time, map and heatmap controls, full issuer grants, avatar editing,
+UI localization, per-channel notifications and local reporting/recovery workflows
+remain under development. Network services and current provisioning remain on
+the companion path. Shared channel edits on the handset currently require the
+phone to reconnect to refresh its slot cache. Do not deploy before coexistence,
+keyboard, display, RF, reboot persistence and power tests on physical hardware.
+
+## Verification
+
+Compile tests/handheld/input.cpp with C++17 and -Ifirmware/handheld. The test
+checks input timing, rollover, matrix numbering, bounds, consent, mute policy,
+feed framing and ACK state. Its injected feed verifier tests dispatch only.
+For Card regression, save a clean baseline firmware.zip, rebuild with identical
+SOURCE_DATE_EPOCH, then run `python tests/handheld/card_isolation.py BASELINE.zip`.
+The check compares the complete application bytes and verifies target markers.
+Never compare ZIP container timestamps as application content.

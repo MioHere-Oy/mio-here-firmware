@@ -1,0 +1,599 @@
+#include "KeyboardHooks.h"
+#include "LocalStore.h"
+#include "MioHereBusinessSettings.h"
+#include "MioHereIssuance.h"
+#include "MioHerePrivateTag.h"
+#include "MioHereTagChannel.h"
+#include "MyMesh.h"
+#include "Panel.h"
+#include "Preferences.h"
+#include "Ui.h"
+#include "target.h"
+#include <SHA256.h>
+
+extern DataStore store;
+namespace handheld {
+namespace {
+Panel panel;
+MyMesh *mesh;
+
+Inbox<24> inbox;
+Editor editor;
+Preferences prefs;
+Feeds feeds;
+LocalRecord localRecord;
+bool storeReady = false;
+constexpr char feedName[] = "#miohere-announcements";
+MioHereBusinessSettings tuning;
+constexpr const char *routing[] = {"Max hops", "Path hash bytes",
+                                   "RX delay x1000", "Flood delay x1000",
+                                   "Direct delay x1000"};
+enum class Page {
+  Home,
+  Feeds,
+  FeedDetail,
+  ImportKey,
+  Unfollow,
+  Tags,
+  Remove,
+  Add,
+  Channel,
+  Inbox,
+  Nodes,
+  PublicKey,
+  Direct,
+  Device,
+  Settings
+};
+Page page = Page::Home;
+unsigned choice, index, pageOffset;
+uint32_t refreshAt, nextAdvert;
+bool discovery, dirty = true;
+char active[17]{}, status[22]{};
+struct Peer {
+  uint8_t key[32], id[8], hops;
+  char tag[17];
+};
+Peer peers[32]{}, recipient{};
+unsigned peerCount;
+
+#include "RadioActions.inc"
+void show(const char *msg) {
+  snprintf(status, sizeof(status), "%s", msg);
+  dirty = true;
+}
+void go(Page dest) {
+  page = dest;
+  choice = index = pageOffset = 0;
+  show("");
+}
+bool persist() {
+  if (storeReady && localRecord.save(prefs, feeds))
+    return true;
+  show("Storage error");
+  return false;
+}
+void send(bool dm) {
+  if (!editor.length())
+    return;
+  if (dm && prefs.ignores(recipient.id)) {
+    show("Unignore first");
+    return;
+  }
+  if (!miohere_issuance_ready()) {
+    show("Check auth / time");
+    return;
+  }
+  uint32_t expected = 0, timeout = 0;
+  if (dm) {
+    auto contact = mesh->lookupContactByPubKey(recipient.key, 32);
+    if (!contact) {
+      ContactInfo entry{};
+      memcpy(entry.id.pub_key, recipient.key, 32);
+      entry.type = ADV_TYPE_CHAT;
+      entry.out_path_len = OUT_PATH_UNKNOWN;
+      snprintf(entry.name, sizeof(entry.name), "Node %02X%02X", recipient.id[0],
+               recipient.id[1]);
+      if (mesh->addContact(entry))
+        contact = mesh->lookupContactByPubKey(recipient.key, 32);
+    }
+    if (!contact || !mesh->sendMessage(*contact, rtc_clock.getCurrentTime(), 0,
+                                       editor.text(), expected, timeout)) {
+      show("Send failed. Retry");
+      return;
+    }
+  } else {
+    char name[32];
+    snprintf(name, sizeof(name), "#miohere-tag-%s", active);
+    uint8_t data[138]{};
+    header(data, 2);
+    data[17] = editor.length();
+    memcpy(data + 18, editor.text(), data[17]);
+    if (!transmit(name, data, 18 + data[17])) {
+      show("Send failed. Retry");
+      return;
+    }
+  }
+  auto &m = inbox.push();
+  if (dm)
+    memcpy(m.node, recipient.id, 8);
+  else
+    digest(mesh->self_id.pub_key, m.node);
+  strcpy(m.tag, dm ? "DM" : active);
+  strcpy(m.body, editor.text());
+  m.ack = expected;
+  m.deadline = millis() + timeout;
+  m.state = dm && expected ? Message::Pending : Message::Queued;
+  editor.clear();
+  go(Page::Inbox);
+}
+constexpr const char *home[] = {"Tag channels", "Messages",      "Heard nodes",
+                                "Discovery",    "Radio details", "Routing",
+                                "Signed feeds"};
+void adjust(int step) {
+  auto change = [step](int value, int low, int high, int factor) {
+    return constrain(value + step * factor, low, high);
+  };
+  switch (choice) {
+  case 0:
+    tuning.floodMaxHops = change(tuning.floodMaxHops, 1, 64, 1);
+    break;
+  case 1:
+    tuning.pathHashBytes = change(tuning.pathHashBytes, 1, 3, 1);
+    break;
+  case 2:
+    tuning.rxDelayMilli = change(tuning.rxDelayMilli, 0, 20000, 100);
+    break;
+  case 3:
+    tuning.floodTxDelayMilli = change(tuning.floodTxDelayMilli, 0, 2000, 50);
+    break;
+  case 4:
+    tuning.directTxDelayMilli = change(tuning.directTxDelayMilli, 0, 2000, 50);
+    break;
+  }
+}
+void key(Key k, uint32_t now) {
+  dirty = true;
+  status[0] = 0;
+  if (k == Key::Back) {
+    if (page == Page::ImportKey) {
+      editor.clear();
+      go(Page::Feeds);
+      return;
+    }
+    if (page == Page::FeedDetail || page == Page::Unfollow) {
+      go(Page::Feeds);
+      return;
+    }
+    if (page == Page::PublicKey) {
+      page = Page::Nodes;
+      return;
+    }
+    if (page == Page::Add || page == Page::Channel || page == Page::Direct)
+      editor.clear();
+    go(page == Page::Channel || page == Page::Add ? Page::Tags : Page::Home);
+    return;
+  }
+  if (page == Page::Home) {
+    move(choice, 7, k);
+    if (k == Key::Ok) {
+      constexpr Page targets[] = {Page::Tags, Page::Inbox,  Page::Nodes,
+                                  Page::Home, Page::Device, Page::Settings,
+                                  Page::Feeds};
+      if (choice == 3) {
+        discovery = !discovery;
+        nextAdvert = now;
+        show(discovery ? "Discovery on" : "Discovery off");
+      } else {
+        if (choice == 5)
+          tuning = MioHereBusinessSettings::read(*mesh->getNodePrefs());
+        go(targets[choice]);
+      }
+    }
+  } else if (page == Page::Feeds) {
+    move(choice, feeds.count + 1, k);
+    if (k == Key::Ok && !choice) {
+      editor.clear();
+      go(Page::ImportKey);
+    } else if (choice && (k == Key::Ok || k == Key::Del)) {
+      index = choice - 1;
+      pageOffset = 0;
+      page = k == Key::Del ? Page::Unfollow : Page::FeedDetail;
+    }
+  } else if (page == Page::ImportKey) {
+    if (k != Key::Ok) {
+      editor.edit(k, now, 64);
+      return;
+    }
+    if (!storeReady || !feeds.add(editor.text())) {
+      show("Check key / capacity");
+      return;
+    }
+    if (findChannel(feedName, true) < 0 || !persist()) {
+      feeds.remove(feeds.count - 1);
+      show("Not saved");
+      return;
+    }
+    editor.clear();
+    go(Page::Feeds);
+  } else if (page == Page::FeedDetail) {
+    if (k == Key::Right)
+      pageOffset = 1;
+    if (k == Key::Left)
+      pageOffset = 0;
+  } else if (page == Page::Unfollow && k == Key::Ok) {
+    static Feeds before;
+    before = feeds;
+    feeds.remove(index);
+    if (!persist()) {
+      feeds = before;
+      return;
+    }
+    go(Page::Feeds);
+  } else if (page == Page::Tags) {
+    char names[MAX_GROUP_CHANNELS][17];
+    auto n = tags(names);
+    move(choice, n + 1, k);
+    if (choice && choice <= n && k == Key::Star) {
+      const char *tag = names[choice - 1];
+      if (!prefs.toggleShare(tag))
+        show("Max 4 shared Tags");
+      else
+        show(prefs.shares(tag) ? "Share if discovery" : "No longer shared");
+      if (!persist())
+        discovery = false;
+      nextAdvert = now;
+    }
+    if (choice && choice <= n && k == Key::Del) {
+      strcpy(active, names[choice - 1]);
+      go(Page::Remove);
+      return;
+    }
+    if (k == Key::Ok && choice <= n) {
+      if (!choice)
+        go(Page::Add);
+      else {
+        strcpy(active, names[choice - 1]);
+        go(Page::Channel);
+      }
+    }
+  } else if (page == Page::Remove && k == Key::Ok) {
+    char name[32];
+    snprintf(name, sizeof(name), "#miohere-tag-%s", active);
+    int slot = findChannel(name, false);
+    if (slot >= 0 && mesh->setChannel(slot, ChannelDetails{})) {
+      store.saveChannels(mesh);
+      if (prefs.shares(active))
+        prefs.toggleShare(active);
+      go(Page::Tags);
+      persist();
+    } else
+      show("Channel changed");
+  } else if (page == Page::Add) {
+    if (k != Key::Ok) {
+      editor.edit(k, now, 16);
+      return;
+    }
+    if (!ihere::security::PrivateTagProtocol::valid_tag(editor.text())) {
+      show("Use a-z 0-9 or dash");
+      return;
+    }
+    char name[32];
+    snprintf(name, sizeof(name), "#miohere-tag-%s", editor.text());
+    if (findChannel(discoveryName, true) < 0 || findChannel(name, true) < 0) {
+      show("Channel table full");
+      return;
+    }
+    strcpy(active, editor.text());
+    editor.clear();
+    go(Page::Channel);
+  } else if (page == Page::Channel || page == Page::Direct) {
+    if (k == Key::Ok)
+      send(page == Page::Direct);
+    else
+      editor.edit(k, now);
+  } else if (page == Page::Inbox && inbox.size) {
+    move(index, inbox.size, k);
+    if (k == Key::Up || k == Key::Down)
+      pageOffset = 0;
+    const auto &m = inbox.newest(index);
+    if (k == Key::Right && pageOffset + 60 < strlen(m.body))
+      pageOffset += 60;
+    if (k == Key::Left && pageOffset)
+      pageOffset -= 60;
+    if (k == Key::Ok) {
+      if (strcmp(m.tag, "DM")) {
+        strcpy(active, m.tag);
+        go(Page::Channel);
+      } else
+        for (unsigned i = 0; i < peerCount; i++)
+          if (!memcmp(peers[i].id, m.node, 8)) {
+            recipient = peers[i];
+            go(Page::Direct);
+            break;
+          }
+    }
+  } else if (page == Page::Nodes && peerCount) {
+    move(choice, peerCount, k);
+    if (k == Key::Right) {
+      recipient = peers[choice];
+      go(Page::PublicKey);
+    }
+    if (k == Key::Del) {
+      if (!prefs.toggleIgnore(peers[choice].id))
+        show("Ignore list full");
+      else if (persist())
+        show(prefs.ignores(peers[choice].id) ? "Ignored locally"
+                                             : "Ignore removed");
+    }
+    if (k == Key::Ok) {
+      recipient = peers[choice];
+      go(Page::Direct);
+    }
+  } else if (page == Page::Settings) {
+    move(choice, 5, k);
+    if (k == Key::Left || k == Key::Right)
+      adjust(k == Key::Left ? -1 : 1);
+    if (k != Key::Ok)
+      return;
+    if (!miohere_issuance_ready() || !tuning.valid()) {
+      show("Check auth / time");
+      return;
+    }
+    auto &live = *mesh->getNodePrefs();
+    const auto before = MioHereBusinessSettings::read(live);
+    tuning.apply(live);
+    static NodePrefs check;
+    bool saved = store.savePrefs(live);
+    if (saved)
+      store.loadPrefs(check);
+    if (!saved || MioHereBusinessSettings::read(check) != tuning) {
+      before.apply(live);
+      if (saved)
+        store.savePrefs(live);
+      show("Not saved. Retry");
+    } else
+      show("Routing saved");
+  }
+}
+void render() {
+  View v;
+  if (page == Page::Home) {
+    v.menu("MioHere T9", home, 7, choice);
+    v.line(5, "%s  D:%s", miohere_issuance_ready() ? "Ready" : "Check Device",
+           discovery ? "on" : "off");
+  } else if (page == Page::Feeds) {
+    char labels[8][22]{};
+    const char *items[9] = {"Add signing key"};
+    for (unsigned i = 0; i < feeds.count; ++i) {
+      auto &feed = feeds.sources[i];
+      snprintf(labels[i], 22, "%02X%02X..%02X%02X %s", feed.key[0], feed.key[1],
+               feed.key[30], feed.key[31], feed.seen ? "News" : "");
+      items[i + 1] = labels[i];
+    }
+    v.menu("Signed feeds", items, feeds.count + 1, choice);
+    if (choice)
+      v.line(5, "OK Read  DEL Remove");
+  } else if (page == Page::ImportKey) {
+    v.compose(editor, "Ed25519 key (hex)", 64);
+  } else if (page == Page::Unfollow) {
+    v.line(0, "Remove signing key?");
+    v.line(5, "OK Remove  Back No");
+  } else if (page == Page::FeedDetail) {
+    auto &feed = feeds.sources[index];
+    if (pageOffset) {
+      v.line(0, "Imported public key");
+      for (unsigned i = 0; i < 32; ++i)
+        snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
+      v.line(5, "< News");
+    } else {
+      v.line(0, feed.seen ? "Signature verified" : "No signed news");
+      for (unsigned i = 0; i < 4 && i * 18 < strlen(feed.text); ++i)
+        v.line(i + 1, "%.18s", feed.text + i * 18);
+      v.line(5, "> Imported key");
+    }
+  } else if (page == Page::Tags) {
+    char names[MAX_GROUP_CHANNELS][17];
+    auto n = tags(names);
+    const char *entries[MAX_GROUP_CHANNELS + 1] = {"Add Tag"};
+    for (unsigned i = 0; i < n; ++i)
+      entries[i + 1] = names[i];
+    if (choice > n)
+      choice = 0;
+    v.menu("Tag channels", entries, n + 1, choice);
+    if (choice)
+      v.line(5, "%s DEL Stop",
+             prefs.shares(names[choice - 1]) ? "* Unshare" : "* Share");
+  } else if (page == Page::Remove) {
+    v.line(0, "Stop listening?");
+    v.line(2, "#%s", active);
+    v.line(5, "OK Stop  Back Cancel");
+  } else if (page == Page::PublicKey) {
+    v.line(0, "Node public key");
+    for (int i = 0; i < 32; i++)
+      snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", recipient.key[i]);
+    v.line(5, "Back Home");
+  } else if (page == Page::Add || page == Page::Channel ||
+             page == Page::Direct) {
+    v.compose(editor,
+              page == Page::Add      ? "New Tag"
+              : page == Page::Direct ? "Private message"
+                                     : active,
+              page == Page::Add ? 16 : 120);
+  } else if (page == Page::Device) {
+    uint8_t id[8];
+    digest(mesh->self_id.pub_key, id);
+    v.line(0, "MioHere T9");
+    v.line(1, "%s", FIRMWARE_VERSION);
+    v.line(2, "Node %02X%02X..%02X%02X", id[0], id[1], id[6], id[7]);
+    int mv = board.getBattMilliVolts();
+    if (mv > 0 && mv <= 4500)
+      v.line(3, "%d%% est. %d mV", constrain((mv - 3000) / 12, 0, 100), mv);
+    else
+      v.line(3, "Battery unknown");
+    v.line(4, "%s",
+           miohere_issuance_ready()               ? "Authorized"
+           : miohere_issuance_requires_recovery() ? "Restore with App"
+                                                  : "Sync phone time");
+    v.line(5, "Back Home");
+  } else if (page == Page::Inbox) {
+    v.line(0, "Messages %u/%u", inbox.size ? index + 1 : 0, inbox.size);
+    if (inbox.size) {
+      auto &m = inbox.newest(index);
+      v.line(1, "%02X%02X %.16s", m.node[0], m.node[1], m.tag);
+      for (unsigned i = 0; i < 3 && pageOffset + 20 * i < strlen(m.body); ++i)
+        v.line(i + 2, "%.20s", m.body + pageOffset + 20 * i);
+      constexpr const char *state[] = {"Received", "Queued", "Awaiting ACK",
+                                       "Delivered", "No confirmation"};
+      v.line(5, "%s", state[m.state]);
+    }
+  } else if (page == Page::Nodes) {
+    v.line(0, "Heard nodes %u", peerCount);
+    if (peerCount) {
+      const auto &peer = peers[choice];
+      v.line(1, "Node %02X%02X..%02X%02X", peer.id[0], peer.id[1], peer.id[6],
+             peer.id[7]);
+      v.line(2, "#%s", peer.tag);
+      if (peer.hops != 255)
+        v.line(3, "Hops %u", peer.hops & 63);
+      v.line(4, "DEL %s   > Key",
+             prefs.ignores(peer.id) ? "Unignore" : "Ignore");
+      v.line(5, "OK Private message");
+    }
+  } else if (page == Page::Settings) {
+    const unsigned values[] = {tuning.floodMaxHops, tuning.pathHashBytes,
+                               tuning.rxDelayMilli, tuning.floodTxDelayMilli,
+                               tuning.directTxDelayMilli};
+    v.line(0, "Routing %u/5", choice + 1);
+    v.line(1, "%s", routing[choice]);
+    v.line(2, "< %u >", values[choice]);
+    v.line(5, "OK Save  Back Cancel");
+  }
+  if (status[0])
+    v.line(5, "%s", status);
+  panel.paint(v.rows, v.focus);
+}
+} // namespace
+bool listening() { return mesh && miohere_issuance_ready(); }
+void ack(uint32_t code) {
+  inbox.acknowledge(code);
+  dirty = true;
+}
+void direct(const uint8_t *key, const char *text) {
+  uint8_t id[8];
+  digest(key, id);
+  if (prefs.ignores(id))
+    return;
+  unsigned i = 0;
+  while (i < peerCount && memcmp(peers[i].key, key, 32))
+    ++i;
+  if (i == peerCount && peerCount < 32) {
+    auto &peer = peers[peerCount++];
+    memcpy(peer.key, key, 32);
+    memcpy(peer.id, id, 8);
+    peer.hops = 255;
+    strcpy(peer.tag, "DM");
+  }
+  auto &m = inbox.push();
+  memcpy(m.node, id, 8);
+  strcpy(m.tag, "DM");
+  snprintf(m.body, sizeof(m.body), "%s", text);
+  dirty = true;
+}
+void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops) {
+  if (size < 16 || memcmp(data, "IH\1", 3))
+    return;
+  if (data[3] == 3) {
+    ChannelDetails ch{};
+    if (!mesh->getChannel(slot, ch) || strcmp(ch.name, feedName))
+      return;
+    if (feeds.accept(data, size, rtc_clock.getCurrentTime(),
+                     [](const uint8_t *key, const uint8_t *id,
+                        const uint8_t *msg, size_t length, const uint8_t *sig) {
+                       SHA256 sha;
+                       uint8_t hash[16];
+                       sha.reset();
+                       sha.update(key, 32);
+                       sha.finalize(hash, 16);
+                       if (memcmp(hash, id, 16))
+                         return false;
+                       mesh::Identity signer;
+                       memcpy(signer.pub_key, key, 32);
+                       return signer.verify(sig, msg, length);
+                     }))
+      dirty = true;
+    return;
+  }
+  if (data[3] == 6 && size >= 53 && data[50] && data[51] <= 16 &&
+      size >= 52u + data[51]) {
+    unsigned i = 0;
+    while (i < peerCount && memcmp(peers[i].key, data + 16, 32))
+      ++i;
+    if (i == 32)
+      return;
+    if (i == peerCount)
+      ++peerCount;
+    auto &peer = peers[i];
+    memcpy(peer.key, data + 16, 32);
+    memcpy(peer.id, data + 4, 8);
+    peer.hops = hops;
+    memcpy(peer.tag, data + 52, data[51]);
+    peer.tag[data[51]] = 0;
+    dirty = true;
+  }
+  if (prefs.ignores(data + 4))
+    return;
+  if (data[3] != 2 || size < 18 || data[17] > 120 ||
+      size != 18u + data[16] + data[17])
+    return;
+  ChannelDetails ch{};
+  if (!mesh->getChannel(slot, ch))
+    return;
+  const char *tag = miohere::localTag(ch.name);
+  if (!tag)
+    return;
+  auto &m = inbox.push();
+  memcpy(m.node, data + 4, 8);
+  strcpy(m.tag, tag);
+  memcpy(m.body, data + 18 + data[16], data[17]);
+  dirty = true;
+}
+void tick(MyMesh &radio) {
+  if (!mesh) {
+    mesh = &radio;
+    panel.begin();
+    storeReady = localRecord.load(prefs, feeds);
+    if (!storeReady)
+      show("Storage error");
+  }
+  uint32_t now = millis();
+  auto k = panel.poll(now);
+  if (k != Key::None)
+    key(k, now);
+  if (discovery && listening() && int32_t(now - nextAdvert) >= 0) {
+    char names[MAX_GROUP_CHANNELS][17];
+    auto count = tags(names);
+    static unsigned cursor = 0;
+    for (unsigned i = 0; i < count; ++i) {
+      const char *tag = names[cursor++ % count];
+      if (!prefs.shares(tag))
+        continue;
+      uint8_t data[34]{};
+      header(data, 1);
+      data[16] = 1;
+      data[17] = strlen(tag);
+      memcpy(data + 18, tag, data[17]);
+      if (introduce(tag))
+        transmit(discoveryName, data, 18 + data[17]);
+      break;
+    }
+    nextAdvert = now + 120000;
+  }
+  if (dirty || int32_t(now - refreshAt) >= 0) {
+    inbox.expire(now);
+    render();
+    dirty = false;
+    refreshAt = now + 2000;
+  }
+}
+} // namespace handheld

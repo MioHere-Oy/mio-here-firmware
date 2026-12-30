@@ -1,0 +1,11 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+class MyMesh;
+namespace handheld {
+void tick(MyMesh &);
+bool listening();
+void receive(uint8_t slot, const uint8_t *data, size_t size, uint8_t hops);
+void direct(const uint8_t *key, const char *text);
+void ack(uint32_t code);
+} // namespace handheld
