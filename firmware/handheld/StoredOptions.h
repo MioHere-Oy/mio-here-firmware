@@ -22,6 +22,7 @@ struct StoredOptions {
     avatar[0] = uint8_t(id);
     avatar[1] = uint8_t(id >> 8);
   }
+  Grant grants[8]{};
   uint8_t checksum[32]{};
   void hash(uint8_t *out,
             size_t bytes = offsetof(StoredOptions, checksum)) const {
@@ -29,18 +30,21 @@ struct StoredOptions {
                                     bytes, out);
   }
   void encode(const Preferences &options, const Feeds &feeds, bool finnish) {
-    version = finnish ? 0x83 : 3;
+    version = finnish ? 0x84 : 4;
     preferences = options;
     count = feeds.count;
     memset(keys, 0, sizeof(keys));
     for (unsigned i = 0; i < count; ++i)
       memcpy(keys[i], feeds.sources[i].key, 32);
+    for (unsigned i = 0; i < 8; ++i)
+      grants[i] = i < count ? feeds.sources[i].grant : Grant{};
     hash(checksum);
   }
   bool decode(size_t size, Preferences &options, Feeds &feeds, bool &finnish) {
     const bool legacy = size == offsetof(StoredOptions, alerts) + 32;
     const bool v2 = size == offsetof(StoredOptions, avatar) + 32;
-    if (!legacy && !v2 && size != sizeof(*this))
+    const bool v3 = size == offsetof(StoredOptions, grants) + 32;
+    if (!legacy && !v2 && !v3 && size != sizeof(*this))
       return false;
     size_t payload = size - 32;
     const auto *stored = reinterpret_cast<const uint8_t *>(this) + payload;
@@ -48,7 +52,8 @@ struct StoredOptions {
     hash(check, payload);
     if ((version & 0x7f) != (legacy ? 1
                              : v2   ? 2
-                                    : 3) ||
+                             : v3   ? 3
+                                    : 4) ||
         count > 8 || preferences.blockedCount > 32 || memcmp(stored, check, 32))
       return false;
     if (legacy) {
@@ -57,6 +62,12 @@ struct StoredOptions {
       alerts = defaults;
       reasons = blank;
     }
+    if (legacy || v2 || v3)
+      for (auto &g : grants)
+        g = Grant{};
+    for (unsigned i = 0; i < count; ++i)
+      if (!grants[i].valid())
+        return false;
     if (legacy || v2)
       setAvatar(0);
     if (avatarId() >= MIOHERE_NODE_AVATAR_COUNT)
@@ -69,6 +80,8 @@ struct StoredOptions {
     finnish = (version & 0x80) != 0;
     options = preferences;
     feeds.count = count;
+    for (unsigned i = 0; i < count; ++i)
+      feeds.sources[i].grant = grants[i];
     for (unsigned i = 0; i < count; ++i)
       memcpy(feeds.sources[i].key, keys[i], 32);
     return true;

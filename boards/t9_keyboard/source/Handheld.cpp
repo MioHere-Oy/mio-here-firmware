@@ -628,12 +628,14 @@ void render() {
     } else
       v.line(2, "%s", tr("No ignored nodes"));
   } else if (page == Page::Feeds) {
-    char labels[8][22]{};
+    char labels[8][rowBytes]{};
     const char *items[9] = {tr("Add signing key")};
     for (unsigned i = 0; i < feeds.count; ++i) {
       auto &feed = feeds.sources[i];
       snprintf(labels[i], 22, "%02X%02X..%02X%02X %s", feed.key[0], feed.key[1],
                feed.key[30], feed.key[31], feed.seen ? tr("News") : "");
+      if (feed.grant.delegated)
+        slice(labels[i], feed.grant.label, 0, 21);
       items[i + 1] = labels[i];
     }
     v.menu(tr("Signed feeds"), items, feeds.count + 1, choice);
@@ -647,12 +649,17 @@ void render() {
   } else if (page == Page::FeedDetail) {
     auto &feed = feeds.sources[index];
     if (pageOffset) {
-      v.line(0, tr("Imported public key"));
+      v.line(0, tr(feed.grant.delegated ? "Delegated signer"
+                                        : "Imported public key"));
       for (unsigned i = 0; i < 32; ++i)
         snprintf(v.rows[1 + i / 8] + 2 * (i % 8), 3, "%02X", feed.key[i]);
       v.line(5, tr("< News"));
     } else {
-      v.line(0, feed.seen ? tr("Signature verified") : tr("No signed news"));
+      v.line(0, !feed.grant.permits(rtc_clock.getCurrentTime(),
+                                    rtc_clock.getCurrentTime())
+                    ? tr("Grant expired")
+                : feed.seen ? tr("Signature verified")
+                            : tr("No signed news"));
       for (unsigned i = 0; i < 4; ++i)
         slice(v.rows[i + 1], feed.text, i * 18, 18);
       v.line(5, tr("> Imported key"));
@@ -777,6 +784,45 @@ void render() {
   panel.paint(v.rows, v.focus, avatar);
 }
 } // namespace
+static bool verifyGrant(const uint8_t *root, const uint8_t *message,
+                        size_t length, const uint8_t *signature) {
+  mesh::Identity signer;
+  memcpy(signer.pub_key, root, 32);
+  return signer.verify(signature, message, length);
+}
+uint8_t importGrant(const uint8_t *p, size_t size) {
+  if (!mesh || !storeReady || !companionConnected || !miohere_issuance_ready())
+    return 1;
+  Grant grant;
+  if (!grant.parse(p, size, rtc_clock.getCurrentTime(), verifyGrant))
+    return 2;
+  if (findChannel(feedName, false) < 0)
+    return 3;
+  unsigned i = 0;
+  while (i < feeds.count && memcmp(feeds.sources[i].key, p + 32, 32))
+    ++i;
+  if (i == 8)
+    return 4;
+  bool added = i == feeds.count;
+  auto &source = feeds.sources[i];
+  if (!added &&
+      (!source.grant.delegated || memcmp(source.grant.root, grant.root, 32)))
+    return 5;
+  auto previous = source;
+  if (added) {
+    ++feeds.count;
+    memcpy(source.key, p + 32, 32);
+  }
+  source.grant = grant;
+  if (!persist()) {
+    source = previous;
+    if (added)
+      --feeds.count;
+    return 6;
+  }
+  dirty = true;
+  return 0;
+}
 bool listening() { return mesh && miohere_issuance_ready(); }
 void ack(uint32_t code) {
   inbox.acknowledge(code);
@@ -889,6 +935,14 @@ void tick(MyMesh &radio, bool connected) {
     mesh = &radio;
     panel.begin();
     storeReady = localRecord.load(prefs, feeds, finnish);
+    for (unsigned i = 0; i < feeds.count; ++i) {
+      auto &src = feeds.sources[i];
+      if (src.grant.delegated && !src.grant.verify(src.key, verifyGrant)) {
+        feeds.count = 0;
+        storeReady = false;
+        break;
+      }
+    }
     if (!storeReady)
       show("Storage error");
   }

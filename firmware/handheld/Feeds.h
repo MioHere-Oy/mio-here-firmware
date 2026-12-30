@@ -1,9 +1,11 @@
 #pragma once
+#include "Grant.h"
 #include <stdint.h>
 #include <string.h>
 namespace handheld {
 struct Feeds {
   struct Source {
+    Grant grant;
     uint8_t key[32]{};
     uint32_t last = 0;
     bool seen = false;
@@ -56,7 +58,7 @@ struct Feeds {
     memcpy(signedBytes + sizeof(domain), data, size - 64);
     for (unsigned i = 0; i < count; ++i) {
       auto &src = sources[i];
-      if (src.seen && sequence <= src.last)
+      if (!src.grant.permits(now, issued) || (src.seen && sequence <= src.last))
         continue;
       if (!verify(src.key, data + 4, signedBytes, sizeof(domain) + size - 64,
                   data + size - 64))

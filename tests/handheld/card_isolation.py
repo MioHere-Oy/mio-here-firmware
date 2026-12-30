@@ -27,5 +27,12 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path)
     args = parser.parse_args()
     builds = Path(__file__).resolve().parents[2] / ".pio/build"
+    profiles = builds.parents[1] / ".build/miohere-pairing"
+    for target, extra in (("miohere-card", ""), ("miohere_t9_keyboard", " || dest[4]==12")):
+        serial = (profiles / target / "SerialBLEInterface.cpp").read_text(encoding="utf-8")
+        gate = "if (!isConnected() || !miohere_pairing.owner()) return 0;"
+        dispatch = f"if (dest[4]==10 || dest[4]==11{extra}) return len;"
+        if gate + " " + dispatch not in " ".join(serial.split()) or serial.count("dest[4]==12") != int(bool(extra)):
+            raise SystemExit("Unexpected owner gate or grant dispatch in " + target)
     check(args.baseline, builds/"miohere-card/firmware.zip",
           builds/"miohere_t9_keyboard/firmware.zip")

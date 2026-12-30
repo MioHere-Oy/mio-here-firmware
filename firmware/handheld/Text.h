@@ -162,6 +162,8 @@ constexpr Translation labels[] = {
     {"Avatar saved", "Kuvake tallennettu"},
     {"Message full", "Viesti täynnä"},
     {"Up Emoji  OK Send", "Ylös Emoji  OK Lähetä"},
+    {"Delegated signer", "Valtuutettu avain"},
+    {"Grant expired", "Valtuutus päättynyt"},
     {"est.", "arv."}};
 inline const char *translate(bool fi, const char *s) {
   if (fi)

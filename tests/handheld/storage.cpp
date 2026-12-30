@@ -30,8 +30,24 @@ int main() {
   record.encode(prefs, feeds, fi);
   record.setAvatar(1849);
   record.encode(prefs, feeds, fi);
+  StoredOptions v3 = record;
+  v3.version = 0x83;
+  v3.hash(reinterpret_cast<uint8_t *>(&v3) + offsetof(StoredOptions, grants),
+          offsetof(StoredOptions, grants));
+  assert(v3.decode(offsetof(StoredOptions, grants) + 32, prefs, feeds, fi));
+  assert(v3.avatarId() == 1849 && !feeds.sources[0].grant.delegated);
+  auto &g = feeds.sources[0].grant;
+  g.delegated = 1;
+  g.interval[4] = 100;
+  g.identity[4] = 90;
+  memcpy(g.label, "School", 7);
+  record.encode(prefs, feeds, fi);
   StoredOptions copy = record;
   assert(copy.decode(sizeof(copy), prefs, feeds, fi));
+  assert(feeds.sources[0].grant.delegated &&
+         !strcmp(feeds.sources[0].grant.label, "School"));
+  assert(feeds.sources[0].grant.permits(90, 90) &&
+         !feeds.sources[0].grant.permits(91, 90));
   assert(copy.avatarId() == 1849 && copy.avatar[0] == 57 &&
          copy.avatar[1] == 7);
   StoredOptions v2 = record;

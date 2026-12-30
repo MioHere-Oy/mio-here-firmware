@@ -70,6 +70,28 @@ Run scripts/build_handheld_avatars.py with the pinned NotoEmoji variable TTF
 and the App lib/domain/node_avatar.dart as arguments. The generator requires
 freetype-py and uharfbuzz, neither of which is used on the device.
 
+## Offline publisher grants
+
+On a connected and authorized keyboard T9, open an already subscribed
+institution in the App. Choose Copy to T9 for the desired signer. A successful
+write adds or renews that signer on the radio. Remove the copy independently
+using DEL and OK in Signed feeds. The App still verifies the institution
+package and any configured issuer endorsement. The radio verifies the root's
+Ed25519 grant at import and on boot, and checks the publisher signature,
+identity window, grant window, issue time and sequence on reception.
+An owner-provided label is not proof of an issuer endorsement. The device
+does not display a MioHere verification badge. Existing bare keys and grants
+from another root cannot be silently replaced. Each of eight slots stores a
+signer. The replay high-water mark is currently session-local.
+
+Keyboard-only secured owner operation 12 carries the 32-byte institution root,
+32-byte signer, two little-endian uint32 grant endpoints, 64-byte grant
+signature, two little-endian uint32 identity endpoints, one label length
+and 1 to 32 UTF-8 bytes. The identity window and label come from the phone.
+The signature binds the root, signer and grant endpoints under the existing
+MioHere.publisher.v1 NUL-terminated domain. A six-byte reply echoes the
+maintenance header and operation. Only status zero confirms persistence.
+
 ## Local alerts and ignored nodes
 
 Press Left on a selected Tag to toggle message sounds and new-node sounds
@@ -100,7 +122,7 @@ See the [TI keypad event table](https://www.ti.com/lit/ds/symlink/tca8418.pdf).
 
 Initial clock synchronization and a valid issuance remain required after cold boot.
 After synchronization the phone may disconnect. No guessed date is used.
-Standalone GPS time, offline basemap and outbound heatmap contribution, full issuer grants,
+Standalone GPS time, offline basemap and outbound heatmap contribution, independent issuer endorsement verification,
 and local reporting/recovery workflows
 remain under development. Network services and current provisioning remain on
 the companion path. The handset does not replace phone-owned slots during a connection. Do not deploy before coexistence,

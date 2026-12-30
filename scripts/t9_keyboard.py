@@ -2,12 +2,13 @@
 from pathlib import Path
 
 Import("env")
-assert env.subst("$PIOENV") == "miohere_t9_keyboard"
+if env.subst("$PIOENV") != "miohere_t9_keyboard":
+    raise RuntimeError("Keyboard overlay cannot run on other targets")
 root = Path(env.subst("$PROJECT_DIR"))
 src = Path(env.subst("$PROJECT_SRC_DIR")).parent / "examples/companion_radio"
 out = src.parent.parent / "variants/t9_keyboard"
 out.mkdir(parents=True, exist_ok=True)
-body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
+
 
 
 def replace_once(anchor, replacement):
@@ -17,6 +18,22 @@ def replace_once(anchor, replacement):
     body = body.replace(anchor, replacement)
 
 
+# The shared profile generates a fresh owner-gated transport per environment.
+transport = root / ".build/miohere-pairing/miohere_t9_keyboard/SerialBLEInterface.cpp"
+body = transport.read_text(encoding="utf-8")
+replace_once("if (dest[4]==10 || dest[4]==11) return len;",
+             "if (dest[4]==10 || dest[4]==11 || dest[4]==12) return len;")
+transport.write_text(body, encoding="utf-8")
+
+body = (src / "MyMesh.cpp").read_text(encoding="utf-8")
+anchor = 'void MyMesh::handleCmdFrame(size_t len) {'
+replace_once(anchor, anchor + '''
+  if (len>=5 && !memcmp(cmd_frame,"\\xf0MH\\x01\\x0c",5)) {
+    uint8_t reply[6]={0xf0,'M','H',1,12,1};
+    if (miohere_issuance_ready()) reply[5]=handheld::importGrant(cmd_frame+5,len-5);
+    _serial->writeFrame(reply,sizeof(reply));
+    return;
+  }''')
 replace_once('void MyMesh::loop() {', 'void MyMesh::loop() {\n  handheld::tick(*this, _serial && _serial->isConnected());')
 replace_once('if(!miohere_companion_accepting() || data_type!=0xffff',
              'if((!miohere_companion_accepting() && !handheld::listening()) || data_type!=0xffff')
