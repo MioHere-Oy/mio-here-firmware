@@ -24,7 +24,8 @@ enum class Key : uint8_t {
   D8,
   D9,
   Star,
-  Hash
+  Hash,
+  HoldDel
 };
 
 // TCA8418 FIFO numbers are one-based, with a fixed stride of ten.

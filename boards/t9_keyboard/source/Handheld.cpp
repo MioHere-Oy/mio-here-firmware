@@ -33,6 +33,7 @@ bool endorsed(const Feeds::Source &source) {
   return false;
 }
 Panel panel;
+KeyCheck keyCheck;
 MyMesh *mesh;
 
 Inbox<24> inbox;
@@ -106,6 +107,7 @@ enum class Page {
   PublicKey,
   Direct,
   Device,
+  CheckKeys,
   Settings
 };
 Page page = Page::Home;
@@ -272,7 +274,7 @@ constexpr const char *home[] = {
     "Tag channels",  "Messages",      "Heard nodes",  "Discovery",
     "Radio details", "Routing",       "Signed feeds", "Language",
     "Alerts",        "Ignored nodes", "Avatar",       "Contacts",
-    "Chats",         "Withdraw area", "Offline map"};
+    "Chats",         "Withdraw area", "Offline map",  "Key test"};
 constexpr unsigned homeCount = sizeof(home) / sizeof(home[0]);
 void adjust(int step) {
   auto change = [step](int value, int low, int high, int factor) {
@@ -307,6 +309,15 @@ bool mayLocate() {
 void key(Key k, uint32_t now) {
   dirty = true;
   status[0] = 0;
+  if (page == Page::CheckKeys) {
+    if (k == Key::HoldDel)
+      go(Page::Home);
+    else
+      keyCheck.record(k);
+    return;
+  }
+  if (k == Key::HoldDel)
+    k = Key::Back;
   if (k == Key::Back) {
     if (page == Page::AreaWait || page == Page::AreaSetup) {
       gps.cancel();
@@ -420,10 +431,10 @@ void key(Key k, uint32_t now) {
     move(choice, homeCount, k);
     if (k == Key::Ok) {
       constexpr Page targets[] = {
-          Page::Tags,       Page::Inbox,    Page::Nodes,  Page::Home,
-          Page::Device,     Page::Settings, Page::Feeds,  Page::Home,
-          Page::AlertsMenu, Page::Ignored,  Page::Avatar, Page::ContactsList,
-          Page::Chats,      Page::Withdraw, Page::MapView};
+          Page::Tags,       Page::Inbox,    Page::Nodes,   Page::Home,
+          Page::Device,     Page::Settings, Page::Feeds,   Page::Home,
+          Page::AlertsMenu, Page::Ignored,  Page::Avatar,  Page::ContactsList,
+          Page::Chats,      Page::Withdraw, Page::MapView, Page::CheckKeys};
       static_assert(sizeof(targets) / sizeof(targets[0]) == homeCount,
                     "Home menu mapping");
       if (choice == 7) {
@@ -449,6 +460,8 @@ void key(Key k, uint32_t now) {
           chats.reset();
         if (targets[choice] == Page::MapView)
           overlay = false;
+        if (targets[choice] == Page::CheckKeys)
+          keyCheck = KeyCheck{};
         go(targets[choice]);
       }
     }
@@ -1080,6 +1093,19 @@ void render() {
     v.line(5, "%s  D:%s",
            miohere_issuance_ready() ? tr("Ready") : tr("Check Device"),
            discovery ? tr("on") : tr("off"));
+    if (!panel.physicalBack() && (millis() / 4000) % 2)
+      v.line(5, "%s", tr("Hold DEL to go back"));
+  } else if (page == Page::CheckKeys) {
+    char progress[20];
+    keyCheck.progress(progress);
+    v.line(0, "%s %u/%u", tr("Key test"), keyCheck.count(), KeyCheck::total);
+    v.line(1, "%s %s", tr("Key"), keyCheck.name());
+    v.line(2, "%s", progress);
+    v.line(3, "%s",
+           tr(panel.matrixReady() ? "Keypad connected" : "Check keypad"));
+    v.line(4, "%s",
+           tr(panel.physicalBack() ? "Back pin: GPIO" : "Back pin: NFC"));
+    v.line(5, "%s", tr("Hold DEL to go back"));
   } else if (page == Page::AlertsMenu || page == Page::TagAlerts) {
     bool local = page == Page::TagAlerts;
     auto &alerts = localRecord.alerts;

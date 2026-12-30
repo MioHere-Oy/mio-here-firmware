@@ -186,8 +186,20 @@ detects accidental damage and does not provide confidentiality.
 The V1.0 schematic shows I2C on P0.13/14, keypad reset P0.19, interrupt
 P0.20, matrix rows 0/1/2/4 and columns 0/1/2. Direct active-low controls are
 P0.28/04/30/31/26/09/21 (up/down/left/right/OK/USER/DEL).
-The USER to Back mapping requires P0.09 to be usable as GPIO. No new UICR
-write is requested. S2 drives a power-control circuit. Confirm side switch
+The USER to Back mapping requires P0.09 to be usable as GPIO. The panel
+reads NFCPINS at startup. When protected as NFC it skips GPIO configuration
+and polling for that pin, so it cannot block the other keys. No UICR writes
+are requested by the panel. Tap DEL to delete on release. Hold DEL for
+800 ms to go back without first deleting. The fallback works in either mode.
+
+Open Key test from Home to see the last input, distinct physical key count,
+matrix availability and Back pin mode. Exercise Up, Left, OK, Right, Back,
+Down, DEL, digits 1 through 9, star, zero and hash. Dots are untested keys.
+Repeated inputs do not increase the count. The fallback never counts as a
+physical Back press. Expect 18/19 when NFC prevents the physical Back input.
+Hold DEL to exit. The diagnostic does not execute normal menu actions.
+
+S2 drives a power-control circuit. Confirm side switch
 wiring and NFC pin configuration before assigning shortcuts. The display
 connector does not identify the controller. The default is a 128x64 SSD1306,
 with T9_OLED_SH1106 for an SH1106. Check 0x3c/0x3d and orientation on hardware.

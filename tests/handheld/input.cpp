@@ -2,6 +2,7 @@
 #include "Feeds.h"
 #include "HeardNodes.h"
 #include "Heatmap.h"
+#include "KeyCheck.h"
 #include "PanelGate.h"
 #include "Preferences.h"
 #include "TagHistory.h"
@@ -36,6 +37,42 @@ int main() {
   assert(!d.pressed(true, 60));
   assert(!d.pressed(false, 90) && !d.pressed(false, 120));
   assert(!d.pressed(true, 130) && d.pressed(true, 156));
+  DeleteGesture del;
+  assert(del.update(10, true, true, Key::None) == Key::None);
+  assert(del.update(809, false, false, Key::None) == Key::Del);
+  assert(del.update(820, false, false, Key::None) == Key::None);
+  assert(del.update(1000, true, true, Key::None) == Key::None);
+  assert(del.update(1800, false, true, Key::None) == Key::HoldDel);
+  assert(del.update(2700, false, true, Key::None) == Key::None);
+  assert(del.update(2900, false, false, Key::None) == Key::None);
+  del.update(0xfffffff0, true, true, Key::None);
+  assert(del.update(784, false, false, Key::None) == Key::HoldDel);
+  del.update(1000, true, true, Key::None);
+  del.reset();
+  assert(del.update(1800, false, false, Key::None) == Key::None);
+  del.update(2000, true, true, Key::None);
+  assert(del.update(2100, false, true, Key::Left) == Key::None);
+  assert(del.update(2200, false, false, Key::None) == Key::None);
+  assert(del.update(2300, true, true, Key::Ok) == Key::None);
+  assert(del.update(2400, false, false, Key::None) == Key::None);
+  assert(del.update(2500, false, false, Key::Ok) == Key::Ok);
+  KeyCheck check;
+  check.record(Key::None);
+  check.record(Key::HoldDel);
+  assert(!check.count() && !strcmp(check.name(), "-"));
+  for (unsigned i = 1; i <= 7; ++i)
+    if (Key(i) != Key::Back)
+      check.record(Key(i));
+  for (auto k : expected) {
+    check.record(k);
+    check.record(k);
+  }
+  assert(check.count() == 18 && !check.tested(Key::Back));
+  char sequence[20];
+  check.progress(sequence);
+  assert(!strcmp(sequence, "^<O>.VX123456789*0#"));
+  check.record(Key::Back);
+  assert(check.count() == 19 && !strcmp(check.name(), "BACK"));
   Editor e;
   e.edit(Key::D4, 1);
   e.edit(Key::D4, 101);

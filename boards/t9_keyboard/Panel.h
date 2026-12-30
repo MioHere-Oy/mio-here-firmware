@@ -1,6 +1,7 @@
 #pragma once
 #include "Avatars.h"
 #include "Input.h"
+#include "KeyCheck.h"
 #include "MapSheet.h"
 #include "MessageLayout.h"
 #include "PanelGate.h"
@@ -19,6 +20,8 @@ class Panel {
   static constexpr uint8_t address = 0x34;
   static constexpr uint8_t pins[] = {28, 4, 30, 31, 26, 9, 21};
   Debounce buttons[7];
+  DeleteGesture del;
+  bool backGpio = false;
   bool screen = false, keypad = false, asleep = false;
   uint8_t oledAddress = 0;
   PanelGate gate;
@@ -99,8 +102,12 @@ class Panel {
 
 public:
   void begin() {
+    // The USER key is wired to NFC1. Do not change UICR or sample a
+    // disconnected digital input when antenna protection is selected.
+    backGpio = (NRF_UICR->NFCPINS & UICR_NFCPINS_PROTECT_Msk) == 0;
     for (auto pin : pins)
-      pinMode(pin, INPUT_PULLUP);
+      if (pin != 9 || backGpio)
+        pinMode(pin, INPUT_PULLUP);
     pinMode(20, INPUT_PULLUP);
     pinMode(19, OUTPUT);
     digitalWrite(19, LOW);
@@ -118,12 +125,18 @@ public:
       detect();
     }
     Key key = Key::None;
-    bool down = false, queued = false;
+    bool down = false, queued = false, delPressed = false;
     for (unsigned i = 0; i < sizeof(pins); ++i) {
+      if (pins[i] == 9 && !backGpio)
+        continue;
       bool held = !digitalRead(pins[i]);
       down |= held;
-      if (buttons[i].pressed(held, now) && key == Key::None)
-        key = Key(i + 1);
+      if (buttons[i].pressed(held, now)) {
+        if (Key(i + 1) == Key::Del)
+          delPressed = true;
+        else if (key == Key::None)
+          key = Key(i + 1);
+      }
     }
     if (keypad) {
       int count = readReg(3);
@@ -138,17 +151,29 @@ public:
           key = matrixKey(event);
       }
     }
-    if (!screen || (!asleep && !gate.sample(now, down, queued)) ||
-        key == Key::None)
+    if (!screen || (!asleep && !gate.sample(now, down, queued))) {
+      del.reset();
       return Key::None;
+    }
+    if (asleep) {
+      if (delPressed)
+        key = Key::Del;
+    } else
+      key = del.update(now, delPressed, buttons[unsigned(Key::Del) - 1].stable,
+                       key);
+    if (key == Key::None)
+      return key;
     if (!probe(oledAddress)) {
       lost();
       return Key::None;
     }
     return key;
   }
+  bool physicalBack() const { return backGpio; }
+  bool matrixReady() const { return keypad; }
   bool available() const { return screen; }
   void sleep(bool enabled) {
+    del.reset();
     asleep = enabled;
     gate.reset();
     if (screen) {
