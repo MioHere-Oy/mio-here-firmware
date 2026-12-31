@@ -7,7 +7,7 @@
 #include "MioHereIssuance.h"
 #include "MioHereIssuanceFlash.h"
 #include "MioHereMaintenanceFramer.h"
-#ifdef MIOHERE_CARD_RECEIPT_V1
+#ifdef MIOHERE_FACTORY_RECEIPT_V1
 #include "MioHereInstallDigest.h"
 #endif
 #include "MioHerePrivateTag.h"
@@ -145,12 +145,18 @@ void identify(const char* tag) {
   if(sid)Serial.print(c.material.status(RecordType::KeySchedule).version);else Serial.print("null");
   Serial.print(",\"key_schedule_fingerprint\":");
   if(sid)print_string(fingerprint);else Serial.print("null");
-#ifdef MIOHERE_CARD_RECEIPT_V1
+#ifdef MIOHERE_FACTORY_RECEIPT_V1
+#if defined(MIOHERE_T9_KEYBOARD)
+  Serial.print(",\"board\":\"miohere_t9\",\"variant\":\"keyboard\",\"receipt_schema\":1");
+#elif defined(MIOHERE_FACTORY_T9)
+  Serial.print(",\"board\":\"miohere_t9\",\"variant\":\"standard\",\"receipt_schema\":1");
+#else
   Serial.print(",\"board\":\"miohere_card\",\"receipt_schema\":1");
+#endif
 #endif
   Serial.println("}");
 }
-#ifdef MIOHERE_CARD_RECEIPT_V1
+#ifdef MIOHERE_FACTORY_RECEIPT_V1
 void receipt(bool ok,uint8_t type,uint32_t version,const char* error,const InstallDigest* result=nullptr) {
 #else
 void receipt(bool ok,uint8_t type,uint32_t version,const char* error) {
@@ -160,7 +166,7 @@ void receipt(bool ok,uint8_t type,uint32_t version,const char* error) {
   if(did[0])print_string(did);else Serial.print("null");
   Serial.printf(",\"auth_state\":\"%s\",\"record_type\":%u,\"manifest_version\":%lu,\"record_version\":%lu",
       auth_text(),unsigned(type),(unsigned long)version,(unsigned long)version);
-#ifdef MIOHERE_CARD_RECEIPT_V1
+#ifdef MIOHERE_FACTORY_RECEIPT_V1
   if(ok && result) {
     char mh[65]{},ph[65]{};
     hex(mh,result->manifest,32);
@@ -186,7 +192,7 @@ void install(const uint8_t* p,size_t size) {
   memset(bytes,0,sizeof(bytes));
   const bool ok=security::ProvisioningActivationService::succeeded(active) &&
       (type==RecordType::KeySchedule || c.state()==IssuanceState::Ready);
-#ifdef MIOHERE_CARD_RECEIPT_V1
+#ifdef MIOHERE_FACTORY_RECEIPT_V1
   InstallDigest resultDigest;
   if(ok && !resultDigest.verify(c.backing,type,m,n)){
     receipt(false,p[0],version,"STORAGE_MISMATCH");
