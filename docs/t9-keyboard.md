@@ -36,9 +36,9 @@ DFU, storage preservation and recovery still require hardware acceptance.
 The bent arrow in a page title matches the key directly above 1, below
 Left. Tap it to go back one level. Holding DEL for 800 ms is an alternative.
 In Key test the arrow is itself under test, so hold DEL to exit.
-The application displays the MioHere mark and company name for 1.1 seconds
-without pausing radio processing. A factory bootloader may draw its own
-screen before application startup. Application UF2 files do not replace it.
+Only the bootloader displays the startup logo and company name. The
+application paints Home on its first UI tick without a second splash or delay.
+Application UF2 files do not replace the bootloader.
 The keyboard target recognizes the original loader and a display-only
 MioHere variant for the same reset-pin handoff. This check requires an
 exact loader digest, the expected flash address and the pin marker.

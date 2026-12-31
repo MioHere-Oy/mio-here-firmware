@@ -207,7 +207,6 @@ struct Panel {
   unsigned displayAddress() const { return ok ? 60 : 0; }
   bool available() { return ok; }
   void begin() {}
-  bool startup() { return false; }
   void sleep(bool enabled) { sleeping = enabled; }
   bool physicalBack() { return true; }
   bool matrixReady() { return true; }

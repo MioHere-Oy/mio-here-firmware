@@ -20,6 +20,8 @@ static void run() {
   device.self_id.pub_key[0] = 45;
   press();
   assert(page == Page::Home && !discovery);
+  // The bootloader owns branding. The first application tick must paint Home.
+  assert(strstr(panel.rows[0], "MioHere T9") && strstr(panel.rows[1], "Tag channels"));
   // No navigation route may strand a user or send anything on Back.
   for (unsigned i = unsigned(Page::Avatar); i <= unsigned(Page::Settings); ++i) {
     for (Key back : {Key::Back, Key::HoldDel}) {

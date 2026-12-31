@@ -72,8 +72,7 @@ BusinessMenu advanced;
 HomeMenu home;
 Page page = Page::Home;
 unsigned choice, index, pageOffset;
-uint32_t refreshAt, nextAdvert, startupAt;
-bool showingStartup = false;
+uint32_t refreshAt, nextAdvert;
 bool discovery, companionConnected, dirty = true;
 char displayedTag[17]{};
 ScreenTimer screenTimer;
@@ -1953,8 +1952,6 @@ void tick(MyMesh &radio, bool connected) {
   if (!mesh) {
     mesh = &radio;
     panel.begin();
-    showingStartup = panel.startup();
-    startupAt = elapsedMs();
     storeReady = localRecord.load(prefs, feeds, finnish);
     nearby.window(localRecord.timing.window());
     for (unsigned i = 0; i < feeds.count; ++i) {
@@ -1972,12 +1969,6 @@ void tick(MyMesh &radio, bool connected) {
   pollTransfers(now, connected);
   pollPanel(now);
   pollDiscovery(now);
-  if (showingStartup) {
-    if (panel.available() && uint32_t(now - startupAt) < 1100)
-      return;
-    showingStartup = false;
-    dirty = true;
-  }
   // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
     inbox.expire(now);
