@@ -11,8 +11,9 @@ out = root / ".build/panel-render"
 out.mkdir(parents=True, exist_ok=True)
 fonts = (src / "clib/u8g2_fonts.c").read_bytes()
 font = re.search(rb'const uint8_t u8g2_font_6x10_tf\[2000\].*?";\r?\n', fonts, re.S)
-assert font
-(out / "font.c").write_bytes(b'#include "u8g2.h"\n' + font.group())
+compact = re.search(rb'const uint8_t u8g2_font_5x8_tf\[\d+\].*?";\r?\n', fonts, re.S)
+assert font and compact
+(out / "font.c").write_bytes(b'#include "u8g2.h"\n' + font.group() + compact.group())
 units = "u8g2_setup u8g2_buffer u8g2_bitmap u8g2_box u8g2_circle u8g2_font u8g2_hvline u8g2_ll_hvline u8g2_intersection u8g2_kerning u8x8_8x8 u8x8_display u8x8_setup u8x8_string u8x8_cad u8x8_capture u8x8_gpio u8x8_byte u8x8_u16toa".split()
 units = [src / "clib" / (u + ".c") for u in units] + [out / "font.c"]
 subprocess.run(

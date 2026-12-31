@@ -5,6 +5,7 @@
 #include "MapSheet.h"
 #include "OledRenderer.h"
 #include "PanelGate.h"
+#include "StartupMark.h"
 #include "Text.h"
 #include <Arduino.h>
 #include <U8g2lib.h>
@@ -116,6 +117,19 @@ public:
     delay(2);
     detect();
   }
+  bool startup() {
+    if (!screen)
+      return false;
+    oled.clearBuffer();
+    oled.drawXBMP(40, 3, 48, 42, startupMark);
+    oled.setFont(u8g2_font_6x10_tf);
+    const char company[] = "MioHere Oy";
+    oled.drawStr((128 - oled.getStrWidth(company)) / 2, 59, company);
+    present();
+    // Never arm actions until the first real menu frame has been sent.
+    gate.reset();
+    return screen;
+  }
   Key poll(uint32_t now) {
     if (uint32_t(now - lastPoll) < 10)
       return Key::None;
@@ -212,10 +226,11 @@ public:
     OledRenderer(oled.getU8g2()).picker(id, fi, status);
     present();
   }
-  void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0) {
+  void paint(const char rows[6][rowBytes], int focus, unsigned avatar = 0,
+             bool back = true) {
     if (!screen)
       return;
-    OledRenderer(oled.getU8g2()).paint(rows, focus, avatar);
+    OledRenderer(oled.getU8g2(), back).paint(rows, focus, avatar);
     present();
   }
 };

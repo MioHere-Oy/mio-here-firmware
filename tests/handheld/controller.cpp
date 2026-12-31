@@ -20,6 +20,16 @@ static void run() {
   device.self_id.pub_key[0] = 45;
   press();
   assert(page == Page::Home && !discovery);
+  // No navigation route may strand a user or send anything on Back.
+  for (unsigned i = unsigned(Page::Avatar); i <= unsigned(Page::Settings); ++i) {
+    for (Key back : {Key::Back, Key::HoldDel}) {
+      go(Page(i));
+      for (unsigned step = 0; page != Page::Home && step < 8; ++step)
+        key(page == Page::CheckKeys ? Key::HoldDel : back, nowMs);
+      assert(page == Page::Home && device.count == 0);
+    }
+  }
+
   press(Key::D3);
   assert(!discovery && !device.count && page == Page::Home);
   press(Key::Down);

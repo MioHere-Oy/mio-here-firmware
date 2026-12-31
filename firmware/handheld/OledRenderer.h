@@ -8,14 +8,31 @@ namespace handheld {
 // Renders only into the caller's framebuffer. No bus or pin dependencies.
 class OledRenderer {
   u8g2_t *oled;
+  bool back;
+  void header(const char *text, int baseline, bool avatar = false) {
+    if (!back) {
+      u8g2_DrawUTF8(oled, 1, baseline, text);
+      return;
+    }
+    // Match the bent arrow printed directly above the 1 key.
+    static constexpr uint8_t arrow[] = {0x80,0x84,0x82,0xff,0x02,0x04};
+    u8g2_DrawXBMP(oled, 1, 2, 8, 6, arrow);
+    const bool compact = glyphs(text) > (avatar ? 16u : 19u);
+    if (compact)
+      u8g2_SetFont(oled, u8g2_font_5x8_tf);
+    u8g2_DrawUTF8(oled, 11, baseline, text);
+    if (compact)
+      u8g2_SetFont(oled, u8g2_font_6x10_tf);
+  }
 
 public:
-  explicit OledRenderer(u8g2_t *display) : oled(display) {}
+  explicit OledRenderer(u8g2_t *display, bool showBack = true)
+      : oled(display), back(showBack) {}
   void density(const char rows[6][rowBytes], const uint8_t (&grid)[4][20],
                const MapSheet *sheet = nullptr, int left = 0, int top = 0,
                unsigned selected = 0) {
     u8g2_ClearBuffer(oled);
-    u8g2_DrawUTF8(oled, 1, 9, rows[0]);
+    header(rows[0], 9);
     u8g2_DrawUTF8(oled, 1, 61, rows[5]);
     // Ordered dithering on a monochrome panel, with overlapping radial kernels.
     constexpr uint8_t threshold[4][4] = {
@@ -61,7 +78,7 @@ public:
   void conversation(const char rows[6][rowBytes], const char *text,
                     unsigned page, bool outgoing) {
     u8g2_ClearBuffer(oled);
-    u8g2_DrawUTF8(oled, 1, 8, rows[0]);
+    header(rows[0], 8);
     u8g2_DrawUTF8(oled, 1, 18, rows[1]);
     unsigned width = 0, lines = 0;
     auto measure = [&](unsigned x, unsigned y, unsigned icon, const char *) {
@@ -109,7 +126,7 @@ public:
   void mixedText(const char rows[6][rowBytes], const char *text,
                  unsigned cursor, unsigned page, bool editing) {
     u8g2_ClearBuffer(oled);
-    u8g2_DrawUTF8(oled, 1, 9, rows[0]);
+    header(rows[0], 9);
     if (!editing)
       u8g2_DrawUTF8(oled, 1, 19, rows[1]);
     MessageLayout layout(
@@ -133,7 +150,7 @@ public:
     const unsigned lines = (glyphs(label) + 20) / 21;
     snprintf(title, sizeof(title), "%s %u/%u", fi ? "Kuvake" : "Avatar", id,
              avatarCount - 1);
-    u8g2_DrawUTF8(oled, 1, 9, *status ? status : title);
+    header(*status ? status : title, 9);
     for (int i = -2; i <= 2; ++i) {
       unsigned n = (int(id) + int(avatarCount) + i) % int(avatarCount);
       int x = 56 + 24 * i;
@@ -159,7 +176,10 @@ public:
       char clipped[rowBytes];
       if (avatar && i < 2)
         slice(clipped, rows[i], 0, 18);
-      u8g2_DrawUTF8(oled, 1, i * 10 + 9, avatar && i < 2 ? clipped : rows[i]);
+      if (i == 0)
+        header(avatar ? clipped : rows[i], 9, avatar != 0);
+      else
+        u8g2_DrawUTF8(oled, 1, i * 10 + 9, avatar && i < 2 ? clipped : rows[i]);
       u8g2_SetDrawColor(oled, 1);
     }
     if (avatar) {

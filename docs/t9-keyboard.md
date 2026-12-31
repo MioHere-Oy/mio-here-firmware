@@ -33,6 +33,14 @@ DFU, storage preservation and recovery still require hardware acceptance.
 
 ## Home navigation
 
+The bent arrow in a page title matches the key directly above 1, below
+Left. Tap it to go back one level. Holding DEL for 800 ms is an alternative.
+In Key test the arrow is itself under test, so hold DEL to exit.
+The application displays the MioHere mark and company name for 1.1 seconds
+without pausing radio processing. A factory bootloader may draw its own
+screen before application startup. Application UF2 files do not replace it.
+
+
 Keys 1 to 4 jump to the first item in a section. Left/right switch sections
 while retaining the row. Up/down step through all 16 entries. Only OK
 activates an entry. Returning home retains the previous selection. Press

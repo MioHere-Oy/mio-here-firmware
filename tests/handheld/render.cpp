@@ -27,7 +27,7 @@ int main() {
   HomeMenu home;
   home.press(Key::Down);
   home.paint(menu, {12, 3, 2, true, false, true, false});
-  draw.paint(menu.rows, menu.focus);
+  OledRenderer(&oled, false).paint(menu.rows, menu.focus);
   save("home.raw");
   assert(!strcmp(menu.rows[2], "All messages (12)") &&
          !strcmp(menu.rows[3], "Private chats (3)") &&
@@ -47,7 +47,7 @@ int main() {
         if (!group && row > 0)
           assert(strstr(screen.rows[screen.focus], row == 3 ? "(32)" : "(24)"));
         if (!row) {
-          draw.paint(screen.rows, screen.focus);
+          OledRenderer(&oled, false).paint(screen.rows, screen.focus);
           char name[32];
           snprintf(name, sizeof(name), "menu%u%u.raw", group, language);
           save(name);
@@ -70,6 +70,7 @@ int main() {
   node.line(4, "DEL Ignore >Key");
   node.line(5, "< Label  OK Message");
   draw.paint(node.rows, -1, 7);
+  assert((buffer[1] & 0xfc) == 0x20);
   save("node.raw");
   View msg;
   msg.line(0, "Chats 1/3 UTC");

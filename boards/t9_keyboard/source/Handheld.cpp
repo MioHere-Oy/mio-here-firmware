@@ -72,7 +72,8 @@ BusinessMenu advanced;
 HomeMenu home;
 Page page = Page::Home;
 unsigned choice, index, pageOffset;
-uint32_t refreshAt, nextAdvert;
+uint32_t refreshAt, nextAdvert, startupAt;
+bool showingStartup = false;
 bool discovery, companionConnected, dirty = true;
 char displayedTag[17]{};
 ScreenTimer screenTimer;
@@ -1162,7 +1163,7 @@ void render() {
     }
     home.paint(v, {unread, privateUnread, news, discovery, companionConnected,
                    miohere_issuance_ready(),
-                   !panel.physicalBack() && bool((elapsedMs() / 4000) % 2)});
+                   bool((elapsedMs() / 4000) % 2)});
   } else if (page == Page::CheckKeys) {
     char progress[20];
     keyCheck.progress(progress);
@@ -1667,7 +1668,8 @@ void render() {
     avatar = peers[choice].avatar;
   if (page == Page::Device && choice == 0)
     avatar = localRecord.avatarId();
-  panel.paint(v.rows, v.focus, avatar);
+  panel.paint(v.rows, v.focus, avatar,
+              page != Page::Home && page != Page::CheckKeys);
 }
 } // namespace
 static bool verifyGrant(const uint8_t *root, const uint8_t *message,
@@ -1951,6 +1953,8 @@ void tick(MyMesh &radio, bool connected) {
   if (!mesh) {
     mesh = &radio;
     panel.begin();
+    showingStartup = panel.startup();
+    startupAt = elapsedMs();
     storeReady = localRecord.load(prefs, feeds, finnish);
     nearby.window(localRecord.timing.window());
     for (unsigned i = 0; i < feeds.count; ++i) {
@@ -1968,6 +1972,12 @@ void tick(MyMesh &radio, bool connected) {
   pollTransfers(now, connected);
   pollPanel(now);
   pollDiscovery(now);
+  if (showingStartup) {
+    if (panel.available() && uint32_t(now - startupAt) < 1100)
+      return;
+    showingStartup = false;
+    dirty = true;
+  }
   // Radio work and ACK deadlines continue while the OLED sleeps.
   if (dirty || int32_t(now - refreshAt) >= 0) {
     inbox.expire(now);
