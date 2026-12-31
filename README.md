@@ -22,21 +22,25 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 
 | PlatformIO environment | Board metadata | Bluetooth name | Validation |
 | --- | --- | --- | --- |
-| `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Physical Android / dual-T9 integration |
-| `miohere_t9_keyboard` | `miohere_t9_keyboard` | **MioHere T9** | Development build with OLED and keypad. Physical acceptance pending. |
-| `miohere-card` | `miohere_card` | **MioHere Card** | Build and software board checks; no physical Card acceptance |
+| `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Historical BLE test target only; not for new devices |
+| `miohere_t9_keyboard` | `miohere_t9_keyboard` | **MioHere T9** | OLED and keypad. Full production issuance acceptance pending. |
+| `miohere-card` | `miohere_card` | **MioHere Card** | USB identification verified on a Card; full issuance acceptance pending |
 
-The **MioHere-0.11.2** release candidates for Card and T9 Keyboard include [USB identification and verified installation receipts](docs/usb-release.md). The legacy BLE-only T9 stays at 0.11.1 and is excluded from new issuance. Building a candidate does not publish it. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
+The **MioHere-0.11.2** release for Card and T9 Keyboard includes [USB identification and verified installation receipts](docs/usb-release.md). The legacy BLE-only T9 stays at 0.11.1 and is excluded from new issuance. Building a candidate does not publish it. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
 
 ## Build
+
+The PlatformIO default is Card. In VS Code, select the target explicitly
+before uploading. Use `miohere-card` for Card and `miohere_t9_keyboard`
+for T9. Never use the historical BLE-only test target to update a keyboard
+radio. Both models share a USB identifier.
 
 Requirements: Python 3.12+, PlatformIO Core and internet access for initial pinned dependencies. Compilation does not require a radio or private issuance vault. From the repository root:
 
 ```sh
 python scripts/build_firmware.py --prepare
-pio run -e miohere_t9_companion_ble
-pio run -e miohere_t9_keyboard
 pio run -e miohere-card
+pio run -e miohere_t9_keyboard
 ```
 
 Preparation verifies pinned source identities and downloads dependencies into ignored `.build/`. PlatformIO uses `.pio/`. Machine-specific overrides belong in ignored `platformio.local.ini`. The public source contains a factory **public verification anchor**, not issuer private keys or device/network seeds. Community issuers must use their own keys/material; compiling a verifier does not grant official issuance.
