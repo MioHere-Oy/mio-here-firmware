@@ -11,6 +11,10 @@ Import("env")
 project_root = Path(env.subst("$PROJECT_DIR"))
 if os.environ.get('MIOHERE_PAIRING_TRACE') == '1':
     env.Append(CPPDEFINES=['MIOHERE_PAIRING_TRACE'])
+if env.GetProjectOption("custom_factory_receipt", "0") == "1":
+    if env.subst("$PIOENV") != "miohere-card":
+        raise ValueError("Factory receipt profile is Card only")
+    env.Append(CPPDEFINES=["MIOHERE_CARD_RECEIPT_V1"])
 upstream = Path(env.subst("$PROJECT_SRC_DIR")).parent
 if not upstream.is_absolute():
     upstream = project_root / upstream

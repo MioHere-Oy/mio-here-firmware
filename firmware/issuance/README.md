@@ -24,3 +24,18 @@ signed validity and current schedule/profile; an unknown phone clock is a
 separate state from recovery-required. The nRF52840 runtime integrates signed
 storage, factory maintenance, protected transport and device-only restoration;
 physical T9 acceptance is summarized in the repository README.
+
+
+## Card cloud issuance first article
+
+Run `python scripts/build_card_receipt.py` after the normal dependency preparation.
+Only the isolated Card build opts into USB receipt schema 1. Its application
+UF2 is under `.build/card-receipt/build/miohere-card/`. Do not substitute a
+public OTA package or infer support from the displayed firmware version.
+
+The USB identity includes board and receipt_schema. A successful installation
+returns manifest_hash for the complete signed record and payload_hash for
+the signed payload. Both are SHA-256 over bytes read back from storage after
+activation. A mismatch fails closed. The production issuer must verify the
+target, both receipts and final identity, then reconcile the cloud result.
+Never use a production UID to run automated tests.

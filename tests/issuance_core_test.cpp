@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstring>
 #include "MioHereMaintenanceFramer.h"
+#include "MioHereInstallDigest.h"
 #include "ihere/storage/flash_key_storage.hpp"
 #include "ihere/security/ed25519_manifest_verifier.hpp"
 #include "ihere/security/manifest_install_service.hpp"
@@ -191,6 +192,18 @@ int main() {
   assert(verified.install(device,device_manifest,sizeof(device_manifest),now)==installed);
   assert(signed_backing.status(device).length==sizeof(device_manifest));
   assert(verified.status(device).length==128);
+  InstallDigest receipt;
+  assert(receipt.verify(signed_backing,device,device_manifest,sizeof(device_manifest)));
+  assert(!std::memcmp(receipt.manifest,device_manifest_sha,32));
+  assert(!std::memcmp(receipt.payload,device_manifest+20,32));
+  assert(receipt.verify(signed_backing,schedule,schedule_manifest,sizeof(schedule_manifest)));
+  assert(!std::memcmp(receipt.manifest,schedule_manifest_sha,32));
+  assert(!std::memcmp(receipt.payload,schedule_manifest+20,32));
+  assert(!receipt.verify(signed_backing,device,conflicting_device_manifest,sizeof(device_manifest)));
+  assert(!receipt.verify(signed_backing,schedule,device_manifest,sizeof(device_manifest)));
+  assert(!receipt.verify(signed_backing,schedule,schedule_manifest,sizeof(schedule_manifest)-1));
+  for(auto byte:receipt.manifest) assert(!byte);
+  for(auto byte:receipt.payload) assert(!byte);
   assert(security::evaluate_issuance(verified,true,now)==security::IssuanceState::RecoveryRequired);
   security::ProvisioningActivationService signed_activation(verified);
   assert(verified.read(device,bytes.data(),bytes.size(),size));

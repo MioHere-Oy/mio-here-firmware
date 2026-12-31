@@ -73,6 +73,8 @@ for kind,value in ((1,manifest(1)),(1,manifest(1,3,generation=2)),(0,manifest(0,
     overlap += bytes([kind,0])+struct.pack('<H',len(value))+value
 fixtures['recovery_overlap'] = overlap
 header = '#pragma once\n#include <cstdint>\n'
+for name in ('device_manifest','schedule_manifest'):
+    fixtures[name+'_sha'] = hashlib.sha256(fixtures[name]).digest()
 for name, data in fixtures.items():
     header += 'static const std::uint8_t '+name+'[] = {'+','.join(str(x) for x in data)+'};\n'
 (out/'issuance_test_vectors.h').write_text(header, encoding='utf-8')

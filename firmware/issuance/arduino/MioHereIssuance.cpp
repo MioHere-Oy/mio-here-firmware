@@ -7,6 +7,9 @@
 #include "MioHereIssuance.h"
 #include "MioHereIssuanceFlash.h"
 #include "MioHereMaintenanceFramer.h"
+#ifdef MIOHERE_CARD_RECEIPT_V1
+#include "MioHereInstallDigest.h"
+#endif
 #include "MioHerePrivateTag.h"
 #include "ihere/security/issuance_state.hpp"
 #include "ihere/security/provisioning_activation_service.hpp"
@@ -142,14 +145,29 @@ void identify(const char* tag) {
   if(sid)Serial.print(c.material.status(RecordType::KeySchedule).version);else Serial.print("null");
   Serial.print(",\"key_schedule_fingerprint\":");
   if(sid)print_string(fingerprint);else Serial.print("null");
+#ifdef MIOHERE_CARD_RECEIPT_V1
+  Serial.print(",\"board\":\"miohere_card\",\"receipt_schema\":1");
+#endif
   Serial.println("}");
 }
+#ifdef MIOHERE_CARD_RECEIPT_V1
+void receipt(bool ok,uint8_t type,uint32_t version,const char* error,const InstallDigest* result=nullptr) {
+#else
 void receipt(bool ok,uint8_t type,uint32_t version,const char* error) {
+#endif
   char did[64]{};device_id(did);
   Serial.printf("[MioHere] maintenance.receipt.json={\"result\":\"%s\",\"hardware_uid\":\"%s\",\"device_id\":",ok?"SUCCESS":"FAILED",uid());
   if(did[0])print_string(did);else Serial.print("null");
   Serial.printf(",\"auth_state\":\"%s\",\"record_type\":%u,\"manifest_version\":%lu,\"record_version\":%lu",
       auth_text(),unsigned(type),(unsigned long)version,(unsigned long)version);
+#ifdef MIOHERE_CARD_RECEIPT_V1
+  if(ok && result) {
+    char mh[65]{},ph[65]{};
+    hex(mh,result->manifest,32);
+    hex(ph,result->payload,32);
+    Serial.printf(",\"manifest_hash\":\"%s\",\"payload_hash\":\"%s\"",mh,ph);
+  }
+#endif
   if(error){Serial.print(",\"error\":");print_string(error);}Serial.println("}");
 }
 void install(const uint8_t* p,size_t size) {
@@ -168,7 +186,16 @@ void install(const uint8_t* p,size_t size) {
   memset(bytes,0,sizeof(bytes));
   const bool ok=security::ProvisioningActivationService::succeeded(active) &&
       (type==RecordType::KeySchedule || c.state()==IssuanceState::Ready);
+#ifdef MIOHERE_CARD_RECEIPT_V1
+  InstallDigest resultDigest;
+  if(ok && !resultDigest.verify(c.backing,type,m,n)){
+    receipt(false,p[0],version,"STORAGE_MISMATCH");
+    return;
+  }
+  receipt(ok,p[0],version,ok?nullptr:"ACTIVATION_FAILED",&resultDigest);
+#else
   receipt(ok,p[0],version,ok?nullptr:"ACTIVATION_FAILED");
+#endif
 }
 void command(uint8_t cmd,const uint8_t* payload,size_t size) {
   switch(cmd) {
