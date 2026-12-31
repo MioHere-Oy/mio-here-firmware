@@ -39,6 +39,13 @@ In Key test the arrow is itself under test, so hold DEL to exit.
 The application displays the MioHere mark and company name for 1.1 seconds
 without pausing radio processing. A factory bootloader may draw its own
 screen before application startup. Application UF2 files do not replace it.
+The keyboard target recognizes the original loader and a display-only
+MioHere variant for the same reset-pin handoff. This check requires an
+exact loader digest, the expected flash address and the pin marker.
+It does not authorize firmware updates. Never distribute the loader as a
+keyboard application or flash a generic loader onto a provisioned device.
+The factory UF2 loader staging area overlaps the secondary filesystem.
+
 
 
 Keys 1 to 4 jump to the first item in a section. Left/right switch sections

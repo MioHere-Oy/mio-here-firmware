@@ -17,6 +17,11 @@ def check(baseline, current, keyboard):
     for label in (b"MioHere T9 Keyboard", b"Discovery on", b"Tag channels"):
         if label in actual or label not in handheld:
             raise SystemExit("Incorrect target isolation: " + repr(label))
+    # The reset-pin handoff is specific to measured loader builds.
+    factory = bytes.fromhex("c1b9d98855b7a7007e3d0174e09c06c6b14c1a40ba10350bfc352b163d44c61f")
+    branded = bytes.fromhex("0f5151aa02878a38063e1a2ebaf3f8f690c02ea309e16333be7f8955b1da970b")
+    if factory not in handheld or branded not in handheld or branded in actual:
+        raise SystemExit("Incorrect keyboard reset profile isolation")
     if b"MioHere Card" not in actual:
         raise SystemExit("Not a Card baseline")
     print("Card byte-identical:", len(actual), hashlib.sha256(actual).hexdigest())
