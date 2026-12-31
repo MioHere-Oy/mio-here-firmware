@@ -87,7 +87,7 @@ else:
 includes = ['-I'+str(root/'firmware/issuance/include'),
             '-I'+str(root/'firmware/common'),
             '-I'+str(root/'firmware/issuance/include/ihere/security/tweetnacl'), '-I'+str(out)]
-crypto = root/'.pio/libdeps/miohere_t9_companion_ble/Crypto'
+crypto = root/'.pio/libdeps/miohere-card/Crypto'
 includes.append('-I'+str(crypto))
 objects = []
 for name in ['tweetnacl', 'randombytes_stub']:

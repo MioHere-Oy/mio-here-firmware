@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [miohere_t9_companion_ble, miohere_t9_keyboard, miohere-card, lilygo_t_echo_companion_ble]
+        target: [miohere_t9_keyboard, miohere-card]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,9 +22,9 @@ jobs:
       - run: clang++ -std=c++17 tests/foreground_lease_test.cpp -o /tmp/miohere-lease-test && /tmp/miohere-lease-test
       - run: python scripts/build_firmware.py --prepare
       - run: pio run -e ${{ matrix.target }}
-      - if: matrix.target == 'miohere_t9_companion_ble'
+      - if: matrix.target == 'miohere-card'
         run: python tests/run_issuance_core_tests.py
-      - if: matrix.target == 'miohere_t9_companion_ble'
+      - if: matrix.target == 'miohere-card'
         run: python tests/run_delivery_queue_tests.py
 
       - name: Keyboard-only controller and peripheral checks

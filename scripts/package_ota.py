@@ -11,8 +11,6 @@ import zipfile
 
 BOARDS = {
     "miohere_t9_keyboard": ("miohere_t9_keyboard", "MioHere T9 Keyboard"),
-    "miohere_t9_companion_ble": ("miohere_t9", "MioHere T9"),
-    "lilygo_t_echo_companion_ble": ("lilygo_t_echo", "LilyGo T-Echo"),
     "miohere-card": ("miohere_card", "MioHere Card"),
 }
 APP_START = 0x26000
@@ -56,6 +54,8 @@ def check_receipt_target(binary, board):
 
 
 def check_uf2_target(build_dir, environment, name):
+    if environment not in BOARDS:
+        raise ValueError("Unsupported release environment")
     board, _ = BOARDS[environment]
     if (name == "firmware-t9-keyboard.uf2") != (board == "miohere_t9_keyboard"):
         raise ValueError("Keyboard T9 UF2 filename and packaging target disagree")

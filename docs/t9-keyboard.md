@@ -24,7 +24,7 @@ exact payload, and checks hardware, device identity and version on reconnect.
 These are accidental mix-up checks. They do not authenticate a publisher
 or prove that a board running the wrong firmware is physically that model.
 
-Build miohere-card, miohere_t9_companion_ble and miohere_t9_keyboard together.
+Build miohere-card and miohere_t9_keyboard together.
 In the App checkout run flutter test with
 --dart-define=T9_OTA_BUILD_ROOT=ABSOLUTE_FIRMWARE_BUILD_DIRECTORY
 and test/keyboard_ota_test.dart. The directory is the firmware .pio/build

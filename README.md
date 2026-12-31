@@ -22,7 +22,6 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 
 | PlatformIO environment | Board metadata | Bluetooth name | Validation |
 | --- | --- | --- | --- |
-| `miohere_t9_companion_ble` | `miohere_t9` | **MioHere T9** | Historical BLE test target only; not for new devices |
 | `miohere_t9_keyboard` | `miohere_t9_keyboard` | **MioHere T9** | OLED and keypad. Full production issuance acceptance pending. |
 | `miohere-card` | `miohere_card` | **MioHere Card** | USB identification verified on a Card; full issuance acceptance pending |
 

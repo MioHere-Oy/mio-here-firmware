@@ -16,7 +16,7 @@ import zipfile
 tests = Path(__file__).resolve().parent
 root = tests.parents[1]
 build = root / ".pio/build"
-targets = ("miohere-card", "miohere_t9_companion_ble", "miohere_t9_keyboard")
+targets = ("miohere-card", "miohere_t9_keyboard")
 config = configparser.ConfigParser(interpolation=None)
 config.read(root / "platformio.ini")
 mesh = root / config["sources"]["meshcore"]
@@ -95,14 +95,14 @@ def main():
         report[repo + "_dirty"] = bool(
             run(repo + "-status", "git", "status", "--porcelain", cwd=folder).strip()
         )
-    run("three-targets", "pio", "run", *[arg for t in targets for arg in ("-e", t)])
+    run("production-targets", "pio", "run", *[arg for t in targets for arg in ("-e", t)])
     script("card_isolation", baseline)
     report["applications"] = {}
     for target in targets:
         with zipfile.ZipFile(build / target / "firmware.zip") as archive:
             binary = archive.read("firmware.bin")
         if (target == targets[0] and binary != reference) or (
-            (b"MioHere T9 Keyboard\0" in binary) != (target == targets[2])
+            (b"MioHere T9 Keyboard\0" in binary) != (target == targets[1])
         ):
             raise RuntimeError("Target isolation failed")
         report["applications"][target] = {

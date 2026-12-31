@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-from package_ota import application_version, check_keyboard_target, check_uf2_target, check_receipt_target
+from package_ota import BOARDS, application_version, check_keyboard_target, check_uf2_target, check_receipt_target
 
 
 FIELDS = (b'maintenance.identify.json maintenance.status.json maintenance.receipt.json '
@@ -13,6 +13,9 @@ KEYBOARD = b',"board":"miohere_t9","variant":"keyboard","receipt_schema":1'
 
 
 class ApplicationVersionTests(unittest.TestCase):
+    def test_only_current_product_targets(self):
+        self.assertEqual(set(BOARDS), {"miohere-card", "miohere_t9_keyboard"})
+
     def test_public_receipt_profiles(self):
         check_receipt_target(b"legacy", "miohere_t9")
         for board, tag in (("miohere_card", CARD), ("miohere_t9_keyboard", KEYBOARD)):
