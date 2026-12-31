@@ -7,8 +7,7 @@ import zipfile
 
 profiles = {
     "card": ("miohere-card", "firmware-card.uf2", b"MioHere Card", b'miohere_card'),
-    "t9": ("miohere_t9_companion_ble", "firmware-t9.uf2", b"MioHere T9", b'"variant":"standard"'),
-    "t9-keyboard": ("miohere_t9_keyboard", "firmware-t9-keyboard.uf2", b"MioHere T9 Keyboard", b'"variant":"keyboard"'),
+    "t9": ("miohere_t9_keyboard", "firmware-t9-keyboard.uf2", b"MioHere T9 Keyboard", b'"variant":"keyboard"'),
 }
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--model", choices=profiles, default="card")

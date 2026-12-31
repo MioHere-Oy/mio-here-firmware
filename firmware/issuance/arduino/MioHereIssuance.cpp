@@ -148,8 +148,6 @@ void identify(const char* tag) {
 #ifdef MIOHERE_FACTORY_RECEIPT_V1
 #if defined(MIOHERE_T9_KEYBOARD)
   Serial.print(",\"board\":\"miohere_t9\",\"variant\":\"keyboard\",\"receipt_schema\":1");
-#elif defined(MIOHERE_FACTORY_T9)
-  Serial.print(",\"board\":\"miohere_t9\",\"variant\":\"standard\",\"receipt_schema\":1");
 #else
   Serial.print(",\"board\":\"miohere_card\",\"receipt_schema\":1");
 #endif

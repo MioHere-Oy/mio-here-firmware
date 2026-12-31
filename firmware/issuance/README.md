@@ -29,7 +29,7 @@ physical T9 acceptance is summarized in the repository README.
 ## Cloud issuance first articles
 
 Run `python scripts/build_card_receipt.py` after the normal dependency preparation.
-Use `--model card`, `--model t9` or `--model t9-keyboard` to opt into USB receipt schema 1. Application UF2 files are in separate target directories under `.build/card-receipt/build/`. Both T9 variants report miohere_t9 with a distinct variant. Check the physical board before installing any UF2. Do not substitute a
+Use `--model card` or `--model t9` to opt into USB receipt schema 1. Application UF2 files are in separate target directories under `.build/card-receipt/build/`. T9 always means the keyboard board. The historical BLE test profile is excluded from issuance. Check the physical board before installing any UF2. Do not substitute a
 public OTA package or infer support from the displayed firmware version.
 
 The USB identity includes board and receipt_schema. A successful installation
