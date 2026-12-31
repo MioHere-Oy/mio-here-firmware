@@ -36,6 +36,25 @@ def check_keyboard_target(binary, board):
         raise ValueError("Keyboard T9 application and packaging target disagree")
 
 
+def check_receipt_target(binary, board):
+    # USB model identifiers differ from OTA selectors. Never infer a keyboard
+    # from the common BLE name or the UF2 family.
+    identities = {
+        "miohere_card": b',"board":"miohere_card","receipt_schema":1',
+        "miohere_t9_keyboard": b',"board":"miohere_t9","variant":"keyboard","receipt_schema":1',
+    }
+    if (b"MioHere Card\x00" in binary) != (board == "miohere_card"):
+        raise ValueError("Card application and packaging target disagree")
+    found = {name for name, tag in identities.items() if tag in binary}
+    expected = {board} if board in identities else set()
+    if found != expected or (expected and not all(token in binary for token in (
+        b"maintenance.identify.json", b"maintenance.status.json",
+        b"maintenance.receipt.json", b'"manifest_hash"', b'"payload_hash"',
+        b"STORAGE_MISMATCH", b"READBACK_FAILED",
+    ))):
+        raise ValueError("Wrong or missing USB receipt profile")
+
+
 def check_uf2_target(build_dir, environment, name):
     board, _ = BOARDS[environment]
     if (name == "firmware-t9-keyboard.uf2") != (board == "miohere_t9_keyboard"):
@@ -43,7 +62,9 @@ def check_uf2_target(build_dir, environment, name):
     with zipfile.ZipFile(build_dir / "firmware.zip") as dfu:
         if dfu.namelist().count("firmware.bin") != 1:
             raise ValueError("Ambiguous DFU application")
-        check_keyboard_target(dfu.read("firmware.bin"), board)
+        binary = dfu.read("firmware.bin")
+        check_keyboard_target(binary, board)
+        check_receipt_target(binary, board)
 
 
 def package_ota(build_dir, environment):
@@ -60,6 +81,7 @@ def package_ota(build_dir, environment):
         raise ValueError("Expected Legacy DFU application files")
     binary = contents["firmware.bin"]
     check_keyboard_target(binary, board)
+    check_receipt_target(binary, board)
     version = application_version(binary)
     if not 8 <= len(binary) <= APP_LIMIT - APP_START or len(binary) % 4:
         raise ValueError("Application does not fit its flash region")

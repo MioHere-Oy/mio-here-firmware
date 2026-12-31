@@ -188,6 +188,11 @@ int main() {
   MemoryFlash signed_flash;
   storage::FlashKeyStorage signed_backing(signed_flash);
   security::VerifiedIssuanceStorage verified(signed_backing,test_public_key,"0011223344556677",work);
+  // A blank device cannot acknowledge a manifest it has not stored.
+  InstallDigest empty_receipt;
+  assert(!empty_receipt.verify(signed_backing,device,device_manifest,sizeof(device_manifest)));
+  assert(!verified.status(device).valid && !verified.status(schedule).valid);
+  assert(security::evaluate_issuance(verified,false,0)==security::IssuanceState::RecoveryRequired);
   assert(verified.install(schedule,schedule_manifest,sizeof(schedule_manifest),now)==installed);
   assert(verified.install(device,device_manifest,sizeof(device_manifest),now)==installed);
   assert(signed_backing.status(device).length==sizeof(device_manifest));
@@ -212,6 +217,26 @@ int main() {
   assert(security::evaluate_issuance(verified,false,0)==security::IssuanceState::PhoneTimeRequired);
   assert(!security::needs_issuance_recovery(security::evaluate_issuance(verified,false,0)));
   assert(security::evaluate_issuance(verified,true,now)==security::IssuanceState::Ready);
+  // Retry both signed records after a lost receipt. A fresh read must return
+  // the original digests without requiring a new flash write.
+  const auto signed_retry_snapshot = signed_flash.data;
+  signed_flash.fail_program=true;
+  assert(verified.install(schedule,schedule_manifest,sizeof(schedule_manifest),now)==installed);
+  assert(verified.read(schedule,bytes.data(),bytes.size(),size));
+  assert(signed_activation.activate_key_schedule(security::ProvisioningPayloadView(bytes.data(),size),2)
+      ==security::ProvisioningActivationResult::AlreadyCurrent);
+  assert(receipt.verify(signed_backing,schedule,schedule_manifest,sizeof(schedule_manifest)));
+  assert(!std::memcmp(receipt.manifest,schedule_manifest_sha,32));
+  assert(!std::memcmp(receipt.payload,schedule_manifest+20,32));
+  assert(verified.install(device,device_manifest,sizeof(device_manifest),now)==installed);
+  assert(verified.read(device,bytes.data(),bytes.size(),size));
+  assert(signed_activation.activate_device_material(security::ProvisioningPayloadView(bytes.data(),size),
+      2,1700000000,2000000000)==security::ProvisioningActivationResult::AlreadyCurrent);
+  assert(receipt.verify(signed_backing,device,device_manifest,sizeof(device_manifest)));
+  assert(!std::memcmp(receipt.manifest,device_manifest_sha,32));
+  assert(!std::memcmp(receipt.payload,device_manifest+20,32));
+  signed_flash.fail_program=false;
+  assert(signed_retry_snapshot==signed_flash.data);
   security::RuntimeAuthRecord forged_auth{};std::size_t auth_size=0;
   assert(signed_backing.read(storage::RecordType::Authorization,reinterpret_cast<std::uint8_t*>(&forged_auth),sizeof(forged_auth),auth_size));
   assert(signed_backing.stage(storage::RecordType::Authorization,0xffffffffu,reinterpret_cast<std::uint8_t*>(&forged_auth),sizeof(forged_auth)));

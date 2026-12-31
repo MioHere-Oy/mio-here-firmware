@@ -3,10 +3,27 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
-from package_ota import application_version, check_keyboard_target, check_uf2_target
+from package_ota import application_version, check_keyboard_target, check_uf2_target, check_receipt_target
+
+
+FIELDS = (b'maintenance.identify.json maintenance.status.json maintenance.receipt.json '
+          b'"manifest_hash" "payload_hash" STORAGE_MISMATCH READBACK_FAILED')
+CARD = b'MioHere Card\x00,"board":"miohere_card","receipt_schema":1'
+KEYBOARD = b',"board":"miohere_t9","variant":"keyboard","receipt_schema":1'
 
 
 class ApplicationVersionTests(unittest.TestCase):
+    def test_public_receipt_profiles(self):
+        check_receipt_target(b"legacy", "miohere_t9")
+        for board, tag in (("miohere_card", CARD), ("miohere_t9_keyboard", KEYBOARD)):
+            check_receipt_target(FIELDS + tag, board)
+            for invalid in (FIELDS, FIELDS + CARD + KEYBOARD, tag,
+                            FIELDS.replace(b"payload_hash", b"") + tag):
+                with self.assertRaises(ValueError):
+                    check_receipt_target(invalid, board)
+            with self.assertRaises(ValueError):
+                check_receipt_target(FIELDS + tag, "miohere_t9")
+
     def test_keyboard_target_is_not_inferred_from_t9_family(self):
         keyboard = b"MioHere T9\x00MioHere T9 Keyboard\x00"
         check_keyboard_target(keyboard, "miohere_t9_keyboard")
@@ -22,7 +39,7 @@ class ApplicationVersionTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             with ZipFile(root / "firmware.zip", "w") as dfu:
-                dfu.writestr("firmware.bin", b"MioHere T9 Keyboard\x00")
+                dfu.writestr("firmware.bin", b"MioHere T9 Keyboard\x00" + FIELDS + KEYBOARD)
             check_uf2_target(root, "miohere_t9_keyboard", "firmware-t9-keyboard.uf2")
             for env, name in [("miohere_t9_keyboard", "firmware-t9.uf2"),
                               ("miohere_t9_companion_ble", "firmware-t9.uf2"),

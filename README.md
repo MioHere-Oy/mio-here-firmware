@@ -26,7 +26,7 @@ Original software is Copyright © 2026 **MioHere Oy**, released under [MIT](LICE
 | `miohere_t9_keyboard` | `miohere_t9_keyboard` | **MioHere T9** | Development build with OLED and keypad. Physical acceptance pending. |
 | `miohere-card` | `miohere_card` | **MioHere Card** | Build and software board checks; no physical Card acceptance |
 
-The compiled version is **MioHere-0.11.1**. The keyboard build is not published to the OTA catalog. The BLE-only T9 was used for Card interaction tests. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
+The **MioHere-0.11.2** release candidates for Card and T9 Keyboard include [USB identification and verified installation receipts](docs/usb-release.md). The legacy BLE-only T9 stays at 0.11.1 and is excluded from new issuance. Building a candidate does not publish it. `boards/` contains software variant definitions. Hardware CAD, PCB layouts, manufacturing and OEM documents are private and are not distributed.
 
 ## Build
 
